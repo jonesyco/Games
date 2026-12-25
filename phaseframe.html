@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PHASEFRAME</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #02040c; overflow: hidden; font-family: 'Courier New', monospace; user-select: none; color: #88ffcc; }
+canvas { display: block; touch-action: none; }
+button { font-family: inherit; background: transparent; cursor: pointer; }
+button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+#top { position: fixed; top: 0; left: 0; padding: 22px 26px; max-width: 430px; pointer-events: none; }
+.t-title { font-size: 28px; font-weight: 900; letter-spacing: 7px; color: #00ff88; text-shadow: 0 0 14px #00ff88, 0 0 40px #00ff8844; }
+#lv-name { font-size: 15px; letter-spacing: 2px; margin-top: 8px; color: #fff; }
+#lv-hint { font-size: 13px; line-height: 1.5; margin-top: 6px; color: #ffe680; }
+#phases  { margin-top: 14px; display: flex; flex-direction: column; gap: 7px; }
+.ph { display: flex; align-items: center; gap: 9px; font-size: 12px; letter-spacing: 1px; color: #a9b8b2; }
+.ph i { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.ph.on { color: #00ff88; }
+
+#side { position: fixed; top: 24px; right: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 14px; pointer-events: none; }
+#levels { display: grid; grid-template-columns: repeat(5, 32px); gap: 6px; pointer-events: auto; }
+#levels button { height: 32px; border: 1px solid #00ff8866; color: #88ffcc; font-size: 13px; }
+#levels button.done { background: #00ff8830; }
+#levels button.cur { border-color: #fff; color: #fff; }
+#levels button:disabled { opacity: .3; cursor: not-allowed; }
+#tools { display: flex; gap: 6px; pointer-events: auto; }
+#tools button { border: 1px solid #00ff8866; color: #88ffcc; font-size: 12px; padding: 7px 11px; }
+#legend { position: fixed; left: 26px; bottom: 24px; width: 230px; font-size: 12px; line-height: 1.6; color: #a9b8b2; }
+
+#bot { position: fixed; bottom: 24px; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 11px; pointer-events: none; }
+#msg { font-size: 13px; letter-spacing: 1px; text-align: center; min-height: 16px; padding: 0 16px; }
+#pulses { font-size: 12px; letter-spacing: 2px; }
+#btn { pointer-events: auto; padding: 12px 44px; border: 2px solid #00ff88; color: #00ff88; font-size: 14px; letter-spacing: 3px; box-shadow: 0 0 18px #00ff8840; }
+#btn:hover:not(:disabled) { background: #00ff8820; }
+#btn:disabled { opacity: .3; cursor: not-allowed; }
+
+#overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 16px; text-align: center; background: #02040c99; }
+#overlay.show { display: flex; }
+#ov-h { font-size: clamp(34px, 8vw, 68px); font-weight: 900; letter-spacing: .12em; color: #00ff88; text-shadow: 0 0 40px #00ff88; }
+#ov-s { font-size: 14px; letter-spacing: 2px; }
+#ov-b { display: flex; gap: 12px; }
+#ov-b button { padding: 11px 26px; border: 2px solid #00ff88; color: #00ff88; font-size: 13px; letter-spacing: 2px; }
+#ov-b button:hover { background: #00ff8820; }
+
+@media (max-width: 700px) {
+  #top { padding: 14px; max-width: none; right: 0; }
+  .t-title { font-size: 20px; letter-spacing: 4px; }
+  #side { top: auto; bottom: 122px; right: 0; left: 0; align-items: center; gap: 8px; }
+  #levels { grid-template-columns: repeat(10, 28px); gap: 4px; }
+  #legend { display: none; }
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="top">
+  <div class="t-title">PHASEFRAME</div>
+  <div id="lv-name"></div>
+  <div id="lv-hint"></div>
+  <div id="phases"></div>
+</div>
+
+<div id="side">
+  <div id="levels"></div>
+  <div id="tools">
+    <button id="reset">Reset (R)</button>
+    <button id="mute"></button>
+  </div>
+  <div id="legend">
+    <span style="color:#00ccff">START</span> to <span style="color:#ff77c0">GOAL</span><br>
+    Diamond: anchor<br>
+    Link marked A: open while A is aligned<br>
+    Link marked !A: closed while A is aligned<br>
+    <span style="color:#fff">White relay</span>: stores energy<br>
+    Drag to orbit, scroll to zoom
+  </div>
+</div>
+
+<div id="bot">
+  <div id="msg" role="status"></div>
+  <div id="pulses"></div>
+  <button id="btn">TRANSMIT</button>
+</div>
+
+<div id="overlay">
+  <div id="ov-h">SOLVED</div>
+  <div id="ov-s"></div>
+  <div id="ov-b">
+    <button id="again">REPLAY</button>
+    <button id="next">NEXT LEVEL</button>
+  </div>
+</div>
+
+<!-- Puzzle rules and level data. No rendering here: check-levels.mjs runs this block on its own. -->
+<script id="core">
+const ALIGN_DEG = 7;          // within this angle of a pair's axis, the pair is aligned
+const SOFT_DEG  = 40;         // feedback begins here
+const MIN_DIST = 7, MAX_DIST = 26;
+const TARGET = [0, 0.5, 0];   // orbit centre
+const CAM_START = [9, 7, 13];
+
+// The point as far beyond p as k is in front of it: the other end of an axis.
+const opposite = (p, k) => p.map((v, i) => 2 * v - k[i]);
+
+// A level: nodes are id: [type, x, y, z]; types are start, node, relay, phase, goal.
+// phases: each phase node's anchor floats `gap` units from it towards `eye`, so
+// the pair lines up when seen from `eye` (or from the opposite direction).
+// Phases sharing an eye can be aligned together from that point.
+// links: [from, to, ...conditions]; 'A' needs A aligned, '!A' needs it unaligned.
+// Only start and relays keep their charge between pulses.
+const LEVELS = [
+  {
+    name: 'First Light', pulses: 1,
+    hint: 'Orbit until phase node A lines up with its anchor (the matching diamond). That opens the link marked A. Then transmit.',
+    nodes: { S: ['start', -5, 0, 0], n1: ['node', -2.5, 0, 0], A: ['phase', 0, 0, 0], n2: ['node', 2.5, 0, 0], G: ['goal', 5, 0, 0] },
+    phases: { A: { eye: [0, 14, 0], gap: 4 } },
+    links: [['S', 'n1'], ['n1', 'A'], ['A', 'n2', 'A'], ['n2', 'G']],
+  },
+  {
+    name: 'Sidelong', pulses: 1,
+    hint: 'Anchors can float in any direction.',
+    nodes: { S: ['start', -5, 0, 2], n1: ['node', -2.5, 0, 2], A: ['phase', -2.5, 0, -1], n2: ['node', 1, 0, -1], n3: ['node', 1, 2.5, -1], G: ['goal', 4.5, 2.5, -1] },
+    phases: { A: { eye: [9, 5, -9], gap: 4 } },
+    links: [['S', 'n1'], ['n1', 'A'], ['A', 'n2', 'A'], ['n2', 'n3'], ['n3', 'G']],
+  },
+  {
+    name: 'Common Ground', pulses: 1,
+    hint: 'Two gates, one pulse. Both pairs have to be aligned at the same moment. Step back.',
+    nodes: { S: ['start', -5, 0, 0], A: ['phase', -2, 0, 0], n1: ['node', 0, 0, -2], B: ['phase', 2, 0, 0], G: ['goal', 5, 0, 0] },
+    phases: { A: { eye: [-11, 7, 16], gap: 3.5 }, B: { eye: [-11, 7, 16], gap: 3.5 } },
+    links: [['S', 'A'], ['A', 'n1', 'A'], ['n1', 'B'], ['B', 'G', 'B']],
+  },
+  {
+    name: 'Holding Pattern', pulses: 2,
+    hint: 'A relay stores energy. Charge it, then find a new view and transmit again from there.',
+    nodes: { S: ['start', -5, 0, 2], A: ['phase', -2.5, 0, 2], R: ['relay', 0, 0, 0], B: ['phase', 2.5, 0, -2], G: ['goal', 5, 1.5, -2] },
+    phases: { A: { eye: [12, 3, 6], gap: 3.5 }, B: { eye: [-4, 12, -7], gap: 3.5 } },
+    links: [['S', 'A'], ['A', 'R', 'A'], ['R', 'B'], ['B', 'G', 'B']],
+  },
+  {
+    name: 'Convergence', pulses: 1,
+    hint: 'These axes are not parallel, but they do cross. Distance matters as much as direction.',
+    nodes: { S: ['start', -5.5, 0, -2], A: ['phase', -3.5, 0, 0], n1: ['node', 0, -1, -1], B: ['phase', 3.5, 1.5, 0], G: ['goal', 5.5, 1.5, -2.5] },
+    phases: { A: { eye: [-1, 4, -10], gap: 3 }, B: { eye: [-1, 4, -10], gap: 3 } },
+    links: [['S', 'A'], ['A', 'n1', 'A'], ['n1', 'B'], ['B', 'G', 'B']],
+  },
+  {
+    name: 'Inversion', pulses: 2,
+    hint: 'A link marked !A works the other way round: aligning A closes it.',
+    nodes: { S: ['start', -5, 0, 0], A: ['phase', -2.5, 0, 0], R: ['relay', 0, 1.5, 0], B: ['phase', 2.5, 1.5, 0], n1: ['node', 2.5, -1, 0], G: ['goal', 5, -1, 0] },
+    // From A's eye B is aligned too, so B has to be taken from further along its axis.
+    phases: { A: { eye: [-6, 6, 10], gap: 3.5 }, B: { eye: [-6, 6, 10], gap: 3.5 } },
+    links: [['S', 'A'], ['A', 'R', 'A'], ['R', 'B'], ['B', 'n1', 'B'], ['n1', 'G', '!A']],
+  },
+  {
+    name: 'The Short Way', pulses: 2,
+    hint: 'The short route needs A aligned and unaligned in the same pulse. Is there another way in?',
+    nodes: { S: ['start', -5, 0, 0], A: ['phase', -2.5, 0, 0], n1: ['node', 1, 0, 0], G: ['goal', 5, 0, 0], B: ['phase', -4, -1, 4], R: ['relay', 0, -1, 4] },
+    phases: { A: { eye: [8, 8, 9], gap: 3 }, B: { eye: [-9, 7, -8], gap: 3.5 } },
+    links: [['S', 'A'], ['A', 'n1', 'A'], ['n1', 'G', '!A'], ['S', 'B'], ['B', 'R', 'B'], ['R', 'n1', '!A', '!B']],
+  },
+  {
+    name: 'Both Ends', pulses: 2,
+    hint: 'Every axis has two ends. A is needed twice, in different company.',
+    nodes: { S: ['start', -5, 0, 3], A: ['phase', 0, 0, 0], n1: ['node', -3, 0, 0], B: ['phase', -3, 2.5, -2], R: ['relay', 0, 3, -2.5], C: ['phase', 3, 2, -2], n2: ['node', 4, -1, 0], G: ['goal', 5, -1, 3.5] },
+    phases: {
+      A: { eye: [9.6, 1.5, 7.2], gap: 3 },
+      B: { eye: [9.6, 1.5, 7.2], gap: 3 },
+      C: { eye: [-9.6, -1.5, -7.2], gap: 3 },
+    },
+    links: [['S', 'n1', 'A'], ['n1', 'B'], ['B', 'R', 'B'], ['R', 'C'], ['C', 'n2', 'C'], ['n2', 'G', 'A'], ['A', 'n1']],
+  },
+  {
+    name: 'Interlock', pulses: 3,
+    hint: 'Each stage closes what the last one opened. Watch which pairs drift into alignment together.',
+    nodes: { S: ['start', -5.5, 0, 0], A: ['phase', -3, 0, 1], R1: ['relay', -1, 2.5, 1], B: ['phase', 1, 0, 0], n1: ['node', 1, -2.5, 0], R2: ['relay', 3.5, -2.5, 0], C: ['phase', 3.5, 0, -2], n2: ['node', 3.5, 2.5, -2], G: ['goal', 6, 2.5, -2] },
+    phases: {
+      A: { eye: [-6, 5, 10], gap: 3 },
+      B: { eye: [-6, 5, 10], gap: 3 },
+      C: { eye: opposite([1, 0, 0], [-6, 5, 10]), gap: 3 },
+    },
+    links: [['S', 'A'], ['A', 'R1', 'A'], ['R1', 'B'], ['B', 'n1', 'B'], ['n1', 'R2', '!A'], ['R2', 'C'], ['C', 'n2', 'C'], ['n2', 'G', '!B']],
+  },
+  (() => {
+    // Three views in a triangle: A+B from k1, C+D from k2, A+D from k3.
+    const a = [-2, 0, 1], d = [2, 1, -1], k3 = [1, 7, 10];
+    const k1 = opposite(a, k3), k2 = opposite(d, k3);
+    return {
+      name: 'Phaseframe', pulses: 3,
+      hint: 'Four pairs, two relays, three pulses. One tempting link goes nowhere.',
+      nodes: { S: ['start', -6, 0, 0], A: ['phase', ...a], n1: ['node', -4, 2.5, 0], B: ['phase', -2, 3, -2], R1: ['relay', 0.5, 3.5, -2], C: ['phase', 4.5, 3.5, -2], n2: ['node', 4.5, 1, -3], D: ['phase', ...d], R2: ['relay', 0, -1.5, -1], n3: ['node', 0, -2.5, 2.5], n4: ['node', 3.5, -2.5, 2.5], G: ['goal', 6, -1, 2] },
+      phases: { A: { eye: k3, gap: 3 }, B: { eye: k1, gap: 3 }, C: { eye: k2, gap: 3 }, D: { eye: k3, gap: 3 } },
+      links: [
+        ['S', 'n1', 'A'], ['n1', 'B'], ['B', 'R1', 'B'],
+        ['R1', 'C'], ['C', 'n2', 'C'], ['n2', 'D', '!A'], ['D', 'R2', 'D'],
+        ['R2', 'n3', 'A'], ['n3', 'n4', 'D'], ['n4', 'G', '!C'],
+        ['S', 'A', 'A'], ['A', 'n3', '!A'],
+      ],
+    };
+  })(),
+];
+
+const posOf = (level, id) => level.nodes[id].slice(1);
+
+function anchorOf(level, id) {
+  const p = posOf(level, id), { eye, gap } = level.phases[id];
+  const d = eye.map((v, i) => v - p[i]), n = Math.hypot(...d);
+  return p.map((v, i) => v + d[i] / n * gap);
+}
+
+// Degrees between the line of sight and the pair's axis. Unlike screen distance,
+// this can't be cheated by zooming out and doesn't change with window shape.
+function angleOff(cam, p, a) {
+  const axis = a.map((v, i) => v - p[i]);
+  const ray  = cam.map((v, i) => v - (a[i] + p[i]) / 2);
+  const dot  = Math.abs(axis.reduce((s, v, i) => s + v * ray[i], 0));
+  return Math.acos(Math.min(1, dot / (Math.hypot(...axis) * Math.hypot(...ray)))) * 180 / Math.PI;
+}
+
+const alignedFrom = (level, cam) => new Set(Object.keys(level.phases)
+  .filter(id => angleOff(cam, posOf(level, id), anchorOf(level, id)) < ALIGN_DEG));
+
+const isOpen = (link, aligned) => link.slice(2)
+  .every(c => c[0] === '!' ? !aligned.has(c.slice(1)) : aligned.has(c));
+
+// Spread energy from every charged node through open links.
+function flood(level, charged, aligned) {
+  const reached = new Set(charged), queue = [...charged], steps = [];
+  while (queue.length) {
+    const cur = queue.shift();
+    if (level.nodes[cur][0] === 'goal') continue;
+    level.links.forEach((link, i) => {
+      const to = link[0] === cur ? link[1] : link[1] === cur ? link[0] : null;
+      if (!to || reached.has(to) || !isOpen(link, aligned)) return;
+      reached.add(to); queue.push(to); steps.push({ from: cur, to, link: i });
+    });
+  }
+  const gained = [...reached].filter(id => !charged.has(id) && level.nodes[id][0] === 'relay');
+  return { steps, gained, won: reached.has('G') };
+}
+</script>
+
+<script type="importmap">{
+  "imports": {
+    "three":         "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const $ = id => document.getElementById(id);
+const V = a => new THREE.Vector3(...a);
+const GREEN = 0x00ff88, LIT = 0x00ffff;
+const TYPE_COLOR  = { start: 0x00ccff, node: 0x2f9f70, relay: 0xffffff, goal: 0xff44aa };
+const PHASE_COLOR = { A: 0xffaa00, B: 0xb07cff, C: 0xff6a5a, D: 0x5c8dff };
+const css = c => '#' + new THREE.Color(c).getHexString();
+
+// ── Scene ──────────────────────────────────────────────────────
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setClearColor(0x02040c);
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x02040c, 0.016);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 200);
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(...TARGET);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.enablePan = false;    // levels are designed around a fixed orbit centre
+controls.minDistance = MIN_DIST;
+controls.maxDistance = MAX_DIST;
+
+function resize() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+}
+addEventListener('resize', resize);
+resize();
+
+{
+  const p = new Float32Array(700 * 3).map(() => (Math.random() - .5) * 110);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x88ffcc, size: 0.08, transparent: true, opacity: 0.3 })));
+  const grid = new THREE.GridHelper(50, 50, GREEN, GREEN);
+  grid.material.transparent = true;
+  grid.material.opacity = 0.05;
+  grid.position.y = -4;
+  scene.add(grid);
+}
+
+// Without a texture, sprites draw as flat squares.
+const glowTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, '#fff'); r.addColorStop(.3, '#ffffff80'); r.addColorStop(1, '#fff0');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+})();
+const labelTex = {};
+function textTexture(text) {
+  if (labelTex[text]) return labelTex[text];
+  const c = document.createElement('canvas'); c.width = 192; c.height = 64;
+  const g = c.getContext('2d');
+  g.font = 'bold 46px Courier New'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 8; g.strokeStyle = '#02040c'; g.strokeText(text, 96, 34);
+  g.fillStyle = '#fff'; g.fillText(text, 96, 34);
+  return labelTex[text] = new THREE.CanvasTexture(c);
+}
+
+let world = new THREE.Group();
+function glow(color, size, opacity) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }));
+  s.scale.setScalar(size);
+  return s;
+}
+function label(text, color, size = 1.1) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(text), color, transparent: true, depthTest: false, fog: false }));
+  s.scale.set(size * 1.5, size / 2, 1);
+  return s;
+}
+const lineMat = (color, opacity) => new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+function remove(obj) {
+  obj.removeFromParent();
+  obj.traverse(o => {
+    if (o.geometry && !o.isSprite) o.geometry.dispose();   // sprites share one geometry
+    o.material?.dispose();
+  });
+}
+
+// ── Sound ──────────────────────────────────────────────────────
+const store = {
+  get: k => { try { return localStorage.getItem('phaseframe.' + k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem('phaseframe.' + k, v); } catch {} },
+};
+let muted = store.get('muted') === '1', audio = null;
+function tone(freq, delay = 0, dur = .18, vol = .05) {
+  if (muted || !navigator.userActivation?.hasBeenActive) return;
+  audio ??= new AudioContext();
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + delay;
+  o.type = 'triangle'; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g).connect(audio.destination);
+  o.start(t); o.stop(t + dur);
+}
+
+// ── Game state ─────────────────────────────────────────────────
+const solvedLevels = new Set((store.get('solved') || '').split(',').filter(Boolean).map(Number));
+const unlocked = i => i === 0 || solvedLevels.has(i) || solvedLevels.has(i - 1);
+let index = 0, level, nodes, phases, links, aligned, charged, lit, pulses, state;  // state: idle | firing | empty | solved
+let tickers = [];                       // fn(dt) returning false when finished
+
+function burst(at, color, count = 9, speed = 3.5, life = .65) {
+  for (let i = 0; i < count; i++) {
+    const s = glow(color, .3, .9), vel = V([0, 0, 0]).random().subScalar(.5).multiplyScalar(speed);
+    s.position.copy(at); world.add(s);
+    let t = 0;
+    tickers.push(dt => {
+      t += dt / life;
+      if (t >= 1) { remove(s); return false; }
+      s.position.addScaledVector(vel, dt);
+      s.material.opacity = .9 * (1 - t);
+      s.scale.setScalar(.3 + t * .7);
+    });
+  }
+}
+
+function load(i) {
+  index = i; level = LEVELS[i];
+  tickers = [];
+  remove(world); world = new THREE.Group(); scene.add(world);
+  nodes = {}; phases = {}; links = [];
+
+  for (const [id, [type, ...pos]] of Object.entries(level.nodes)) {
+    const color = type === 'phase' ? PHASE_COLOR[id] : TYPE_COLOR[type];
+    const grp = new THREE.Group(), size = type === 'node' ? .6 : 1;
+    grp.position.set(...pos);
+    const box = new THREE.BoxGeometry(size, size, size);
+    const fill = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .08, depthWrite: false, side: THREE.DoubleSide });
+    const edge = lineMat(color, .95);
+    const halo = glow(color, size * 3, .15);
+    grp.add(new THREE.Mesh(box, fill), new THREE.LineSegments(new THREE.EdgesGeometry(box), edge), halo);
+    if (type === 'relay') {
+      const inner = new THREE.BoxGeometry(.5, .5, .5);
+      grp.add(new THREE.LineSegments(new THREE.EdgesGeometry(inner), edge));
+      inner.dispose();
+    }
+    const text = { phase: id, start: 'START', goal: 'GOAL' }[type];
+    if (text) { const l = label(text, color, text.length > 1 ? 1.5 : 1.3); l.position.y = text.length > 1 ? .85 : 0; grp.add(l); }
+    world.add(grp);
+    nodes[id] = { type, color, pos: V(pos), fill, edge, halo };
+  }
+
+  for (const id of Object.keys(level.phases)) {
+    const p = posOf(level, id), a = anchorOf(level, id), color = PHASE_COLOR[id];
+    const grp = new THREE.Group(); grp.position.set(...a);
+    const oct = new THREE.OctahedronGeometry(.45);
+    const mat = lineMat(color, .9);
+    const spin = new THREE.LineSegments(new THREE.EdgesGeometry(oct), mat);
+    oct.dispose();
+    const tag = label(id, color, .8); tag.position.y = .75;
+    grp.add(spin, tag);
+    const beam = new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(p), V(a)]), lineMat(color, .1));
+    world.add(grp, beam);
+
+    const row = document.createElement('div'); row.className = 'ph';
+    const dot = document.createElement('i'), txt = document.createElement('span');
+    row.append(dot, txt);
+    phases[id] = { p, a, color, mat, spin, beam, row, dot, txt, amount: 0 };
+  }
+
+  level.links.forEach(data => {
+    const a = V(posOf(level, data[0])), b = V(posOf(level, data[1])), conds = data.slice(2);
+    const color = conds.length ? PHASE_COLOR[conds[0].replace('!', '')] : GREEN;
+    const mat = new THREE.LineDashedMaterial({ color, dashSize: .18, gapSize: .18, transparent: true, opacity: .5 });
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), mat);
+    line.computeLineDistances(); world.add(line);
+    let tag = null;
+    if (conds.length) { tag = label(conds.join(' '), color); tag.position.lerpVectors(a, b, .5).y += .3; world.add(tag); }
+    links.push({ data, color, mat, tag });
+  });
+
+  aligned = new Set(); charged = new Set(['S']); lit = { nodes: new Set(), links: new Set() };
+  pulses = level.pulses; state = 'idle';
+  // Start further back on narrow screens so the whole level fits.
+  camera.position.set(...CAM_START).sub(controls.target)
+    .multiplyScalar(THREE.MathUtils.clamp(1.1 / camera.aspect, 1, 1.5)).add(controls.target);
+  controls.update();
+  $('lv-name').textContent = `${i + 1}. ${level.name}`;
+  $('lv-hint').textContent = level.hint;
+  $('phases').replaceChildren(...Object.values(phases).map(p => p.row));
+  $('overlay').classList.remove('show');
+  refresh('');
+}
+
+function refresh(msg) {
+  $('msg').textContent = msg;
+  $('pulses').textContent = `PULSES LEFT: ${pulses}`;
+  $('btn').textContent = state === 'empty' ? 'RESET LEVEL' : 'TRANSMIT';
+  $('btn').disabled = state === 'firing' || state === 'solved';
+  $('mute').textContent = muted ? 'Sound: off' : 'Sound: on';
+  $('levels').replaceChildren(...LEVELS.map((l, i) => {
+    const b = document.createElement('button');
+    b.textContent = i + 1;
+    b.title = unlocked(i) ? l.name : 'Locked';
+    b.setAttribute('aria-label', `Level ${i + 1}: ${b.title}`);
+    b.className = (solvedLevels.has(i) ? 'done ' : '') + (i === index ? 'cur' : '');
+    b.disabled = !unlocked(i);
+    b.onclick = () => load(i);
+    return b;
+  }));
+}
+
+// ── Per-frame visuals, always derived from state ───────────────
+const mix = new THREE.Color(), green = new THREE.Color(GREEN);
+function paint(t) {
+  const cam = camera.position.toArray();
+  for (const [id, ph] of Object.entries(phases)) {
+    const off = angleOff(cam, ph.p, ph.a), on = off < ALIGN_DEG;
+    ph.amount = on ? 1 : Math.max(0, 1 - (off - ALIGN_DEG) / (SOFT_DEG - ALIGN_DEG)) * .99;
+    if (on && !aligned.has(id)) { burst(nodes[id].pos, GREEN, 7, 2.5, .45); tone(660); }
+    on ? aligned.add(id) : aligned.delete(id);
+    mix.set(ph.color); if (on) mix.copy(green);
+    ph.mat.color.copy(mix); ph.beam.material.color.copy(mix);
+    ph.beam.material.opacity = .08 + ph.amount * .4;
+    ph.spin.rotation.set(t * .35, t * .75, 0);
+    ph.row.classList.toggle('on', on);
+    ph.dot.style.background = '#' + mix.getHexString();
+    ph.txt.textContent = `${id}: ${on ? 'ALIGNED' : Math.floor(ph.amount * 100) + '%'}`;
+  }
+  for (const [id, n] of Object.entries(nodes)) {
+    const on = charged.has(id) || lit.nodes.has(id);
+    n.fill.color.set(on ? LIT : n.color); n.fill.opacity = on ? .28 : .08;
+    n.halo.material.color.set(on ? LIT : n.color);
+    n.halo.material.opacity = (on ? .45 : .14) + .04 * Math.sin(t * 2 + n.pos.x);
+    n.edge.color.set(n.type === 'phase' ? (aligned.has(id) ? GREEN : n.color) : on ? LIT : n.color);
+  }
+  links.forEach((l, i) => {
+    const open = isOpen(l.data, aligned), on = lit.links.has(i);
+    l.mat.color.set(on ? LIT : open ? GREEN : l.color);
+    l.mat.opacity = on ? 1 : open ? .75 : .35;
+    // Dashes close up into a solid line while a link is open.
+    l.mat.gapSize = open || on ? 0 : .18;
+    l.tag?.material.color.set(open ? GREEN : l.color);
+  });
+}
+
+// ── Transmitting ───────────────────────────────────────────────
+function transmit() {
+  if (state === 'empty') return load(index);
+  if (state !== 'idle') return;
+  // Gates are read once, at the moment of transmission.
+  const cam = camera.position.toArray();
+  const result = flood(level, charged, alignedFrom(level, cam));
+  if (!result.steps.length) { tone(140, 0, .3); return refresh('No open links from here.'); }
+
+  const SPEED = 5, arrival = {};
+  charged.forEach(id => { arrival[id] = 0; });
+  const hops = result.steps.map(s => {
+    const a = nodes[s.from].pos, b = nodes[s.to].pos, t0 = arrival[s.from];
+    const t1 = arrival[s.to] = t0 + a.distanceTo(b) / SPEED;
+    return { ...s, a, b, t0, t1, orb: null, done: false };
+  });
+  const end = Math.max(...hops.map(h => h.t1));
+  let t = 0;
+  state = 'firing';
+  refresh('Transmitting...');
+  tone(330, 0, .3);
+
+  tickers.push(dt => {
+    t += dt;
+    for (const h of hops) {
+      if (h.done || t < h.t0) continue;
+      if (!h.orb) { h.orb = new THREE.Group(); h.orb.add(glow(0xffffff, .7, 1), glow(LIT, 1.8, .6)); world.add(h.orb); }
+      h.orb.position.lerpVectors(h.a, h.b, Math.min(1, (t - h.t0) / (h.t1 - h.t0)));
+      if (t >= h.t1) {
+        h.done = true; remove(h.orb);
+        lit.nodes.add(h.to); lit.links.add(h.link);
+        burst(h.b, LIT); tone(440 + 40 * lit.nodes.size);
+      }
+    }
+    if (t < end + .35) return;
+    settle(result);
+    return false;
+  });
+}
+
+function settle({ gained, won }) {
+  if (won) {
+    pulses--; state = 'solved';
+    solvedLevels.add(index);
+    store.set('solved', [...solvedLevels].join());
+    refresh('');
+    burst(nodes.G.pos, 0xff44aa, 26, 7, 2); burst(nodes.G.pos, LIT, 18, 5, 1.8);
+    [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .1, .4));
+    const last = index === LEVELS.length - 1;
+    $('ov-h').textContent = last ? 'COMPLETE' : 'SOLVED';
+    $('ov-s').textContent = last ? 'You reached the end of the last level.' : level.name;
+    $('next').style.display = last ? 'none' : '';
+    $('overlay').classList.add('show');
+    return;
+  }
+  lit.nodes.clear(); lit.links.clear();
+  if (!gained.length) {
+    state = 'idle';
+    return refresh('The energy faded before reaching a relay or the goal. No pulse used.');
+  }
+  gained.forEach(id => charged.add(id));
+  pulses--;
+  state = pulses ? 'idle' : 'empty';
+  refresh(pulses ? 'Relay charged. Find the next view.' : 'Out of pulses.');
+}
+
+// ── Input ──────────────────────────────────────────────────────
+$('btn').onclick = transmit;
+$('reset').onclick = $('again').onclick = () => load(index);
+$('next').onclick = () => load(index + 1);
+$('mute').onclick = () => { muted = !muted; store.set('muted', muted ? '1' : '0'); refresh($('msg').textContent); };
+addEventListener('keydown', e => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'r' || e.key === 'R') load(index);
+  if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); transmit(); }
+});
+
+// ── Main loop ──────────────────────────────────────────────────
+const firstUnsolved = LEVELS.findIndex((_, i) => !solvedLevels.has(i));
+load(firstUnsolved < 0 ? 0 : firstUnsolved);
+if (location.hash === '#debug') window.debug = { camera, controls, load, transmit, get state() { return state; }, get links() { return links; } };
+
+let prev = performance.now();
+renderer.setAnimationLoop(() => {
+  const now = performance.now(), dt = Math.min((now - prev) / 1000, .05);
+  prev = now;
+  controls.update();
+  paint(now / 1000);
+  const batch = tickers; tickers = [];
+  const keep = batch.filter(fn => fn(dt) !== false);
+  tickers = keep.concat(tickers);
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
