@@ -1,6 +1,8 @@
 # Frame Games
 
-Five wireframe 3D games that run in the browser. Each game is a single HTML file with nothing to install or build.
+Six wireframe 3D games that run in the browser. Each game is a single HTML file with nothing to install.
+
+**[Play them in your browser](https://jonesyco.github.io/Games/)**
 
 | Game | What it is |
 | --- | --- |
@@ -9,10 +11,11 @@ Five wireframe 3D games that run in the browser. Each game is a single HTML file
 | [StarFrame](#starframe) | Man the turrets of a space station that is definitely no moon |
 | [SeaFrame](#seaframe) | Be the gunner on the last battleship afloat |
 | [DeepFrame](#deepframe) | Command a submarine and hunt by sound |
+| [BattleFrame](#battleframe) | Fight a hover tank campaign from inside the cockpit |
 
 ## How to play
 
-Download or clone the repository, then open any of the `.html` files in a modern desktop browser. You need an internet connection, because the games load [three.js](https://threejs.org/) from a CDN.
+[Play online](https://jonesyco.github.io/Games/), or download the repository and open any of the `.html` files in a modern desktop browser. You need an internet connection either way, because the games load [three.js](https://threejs.org/) from a CDN. The exception is BattleFrame, which has it built in, so a downloaded copy works offline.
 
 SkyFrame, StarFrame, SeaFrame and DeepFrame also have on-screen buttons for touch screens.
 
@@ -29,7 +32,7 @@ Carry a pulse of energy from START to GOAL. Links open and close depending on wh
 | Space or the TRANSMIT button | Send a pulse |
 | R | Reset the level |
 
-**File:** [`phaseframe.html`](phaseframe.html)
+**[Play](https://jonesyco.github.io/Games/phaseframe.html)** · **File:** [`phaseframe.html`](phaseframe.html)
 
 ## SkyFrame
 
@@ -39,7 +42,7 @@ Defend the city against waves of drones, missiles, fighters, bombers and gunship
 
 Flak unlocks at wave 3 and the railgun at wave 5.
 
-**File:** [`skyframe.html`](skyframe.html) · [Controls](#gunner-controls)
+**[Play](https://jonesyco.github.io/Games/skyframe.html)** · **File:** [`skyframe.html`](skyframe.html) · [Controls](#gunner-controls)
 
 ## StarFrame
 
@@ -49,7 +52,7 @@ Flak unlocks at wave 3 and the railgun at wave 5.
 
 Flak unlocks at wave 3 and the superlaser at wave 5.
 
-**File:** [`starframe.html`](starframe.html) · [Controls](#gunner-controls)
+**[Play](https://jonesyco.github.io/Games/starframe.html)** · **File:** [`starframe.html`](starframe.html) · [Controls](#gunner-controls)
 
 ## SeaFrame
 
@@ -59,7 +62,7 @@ Hold off torpedo boats, planes, destroyers and submarines from the deck of a bat
 
 Flak unlocks at wave 3 and the main battery at wave 5.
 
-**File:** [`seaframe.html`](seaframe.html) · [Controls](#gunner-controls)
+**[Play](https://jonesyco.github.io/Games/seaframe.html)** · **File:** [`seaframe.html`](seaframe.html) · [Controls](#gunner-controls)
 
 ## DeepFrame
 
@@ -81,7 +84,40 @@ Go deep to hide, or surface to spot ships by eye and reload faster. Between wave
 | 1 / 2 / 3 | Choose a refit between waves |
 | P | Pause |
 
-**File:** [`deepframe.html`](deepframe.html)
+**[Play](https://jonesyco.github.io/Games/deepframe.html)** · **File:** [`deepframe.html`](deepframe.html)
+
+## BattleFrame
+
+![BattleFrame: a hover tank cockpit with radar, weapon and armor displays, firing at a support drone in a neon industrial zone](screenshots/battleframe.png)
+
+Drive a hover tank through a branching campaign to the heart of the enemy network. Every campaign is different: choose your route, earn salvage, and spend it on eight weapons and eleven upgrades, nearly all of which cost you something elsewhere. Shields recharge, but armor damage follows you to the next mission.
+
+There are seven kinds of mission, two bosses and six landscapes, each with its own hazard. Progress is saved after every mission. Instant Action gives you a single battle with every weapon.
+
+![The tank selection screen, comparing the Fighter, Paladin and Goliath](screenshots/battleframe-tanks.png)
+
+| Tank | Class | Handling | Starts with |
+| --- | --- | --- | --- |
+| Fighter | Light | Fast and quick to aim, but fragile | Pulse Cannon, Guided Missiles |
+| Paladin | Medium | Balanced, with some weight to it | Pulse Cannon, Heavy Plasma |
+| Goliath | Heavy | Slow to move and turn, with twice the armor | Heavy Plasma, Rocket Barrage |
+
+| Control | Action |
+| --- | --- |
+| Mouse or arrow keys | Aim |
+| Click or Space | Fire |
+| W / S | Forward / back |
+| A / D | Strafe |
+| Q / E | Turn the hull |
+| Left Shift | Boost |
+| 1 to 8 or scroll | Change weapon |
+| R | Reload |
+| C (hold) | Look around |
+| P or Esc | Pause |
+
+Most keys can be changed in the game. It needs a keyboard, so there are no touch controls.
+
+**[Play](https://jonesyco.github.io/Games/battleframe.html)** · **File:** [`battleframe.html`](battleframe.html) · **Source:** [`battleframe/`](battleframe/README.md)
 
 ## Gunner controls
 

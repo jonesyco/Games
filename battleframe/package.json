@@ -1,0 +1,24 @@
+{
+  "name": "battleframe",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "A hover tank campaign for the browser. Builds to one file: ../battleframe.html",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "node build.ts",
+    "dev": "node build.ts --serve",
+    "test": "node --test \"test/*.test.ts\"",
+    "balance": "node test/balance.ts",
+    "browser": "node test/browser.ts",
+    "all": "npm run check && npm test && npm run build && npm run browser"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
+    "three": "^0.188.0",
+    "typescript": "^7.1.2"
+  }
+}

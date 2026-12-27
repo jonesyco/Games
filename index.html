@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frame Games</title>
+<meta name="description" content="Six wireframe 3D games that run in your browser.">
+<meta property="og:title" content="Frame Games">
+<meta property="og:description" content="Six wireframe 3D games that run in your browser.">
+<meta property="og:image" content="https://jonesyco.github.io/Games/screenshots/battleframe.png">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%2305070d'/><path d='M16 4 27 10v12L16 28 5 22V10zM5 10l11 6 11-6M16 16v12' fill='none' stroke='%2325f4ff' stroke-width='2'/></svg>">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #05070d; color: #c9dbe4; font: 16px/1.5 'Courier New', monospace; }
+main { max-width: 1160px; margin: 0 auto; padding: 48px 20px; }
+h1 { margin: 0; color: #fff; font-size: clamp(32px, 6vw, 52px); letter-spacing: .08em; }
+header p { margin: 8px 0 32px; }
+.games { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 20px; }
+.games a { display: flex; flex-direction: column; border: 1px solid #24606e; background: #0a101b; color: inherit; text-decoration: none; }
+.games a:hover, .games a:focus-visible { border-color: #25f4ff; outline: 1px solid #25f4ff; }
+.games img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.games div { padding: 14px 16px 16px; }
+h2 { margin: 0 0 4px; color: #25f4ff; font-size: 21px; }
+.games p { margin: 0; }
+.games small { display: block; margin-top: 8px; color: #8fa9b5; font-size: 14px; }
+footer { margin-top: 36px; }
+footer a { color: #25f4ff; }
+</style>
+</head>
+<body>
+<main>
+<header><h1>FRAME GAMES</h1><p>Six wireframe 3D games. Pick one and it starts in your browser.</p></header>
+<div class="games">
+<a href="battleframe.html"><img src="screenshots/battleframe.png" alt=""><div><h2>BattleFrame</h2><p>Fight a hover tank campaign from inside the cockpit.</p><small>Needs a keyboard</small></div></a>
+<a href="deepframe.html"><img src="screenshots/deepframe.png" alt=""><div><h2>DeepFrame</h2><p>Command a submarine and hunt by sound.</p><small>Keyboard or touch</small></div></a>
+<a href="seaframe.html"><img src="screenshots/seaframe.png" alt=""><div><h2>SeaFrame</h2><p>Be the gunner on the last battleship afloat.</p><small>Keyboard or touch</small></div></a>
+<a href="starframe.html"><img src="screenshots/starframe.png" alt=""><div><h2>StarFrame</h2><p>Man the turrets of a space station that is definitely no moon.</p><small>Keyboard or touch</small></div></a>
+<a href="skyframe.html"><img src="screenshots/skyframe.png" alt=""><div><h2>SkyFrame</h2><p>Defend a city from the air raid overhead.</p><small>Keyboard or touch</small></div></a>
+<a href="phaseframe.html"><img src="screenshots/phaseframe.png" alt=""><div><h2>PhaseFrame</h2><p>A puzzle about finding the right point of view.</p><small>Best with a mouse</small></div></a>
+</div>
+<footer><a href="https://github.com/jonesyco/Games">Controls and source on GitHub</a></footer>
+</main>
+</body>
+</html>
