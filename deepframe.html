@@ -150,6 +150,43 @@ const TYPES = {
 const FRIENDS = ['whale', 'trawler', 'hospital'], ORDNANCE = ['torpedo', 'charge', 'shell'];
 const CRUISE = { mini: -80, hunter: -110, mimic: -60, whale: -60 };   // everything else stays on the surface
 
+// What each vessel sounds like. The page turns these into both the sound and the drawn wave, so either can be learned.
+// beats: [when, how strong], each dying away over fade seconds. swell: a steady rise and fall between two strengths.
+// notes: [length, waves per second drawn, bend], sung one after another.
+const SONG = [[1.5, 1.2, .5], [.9, 2.6, -.6], [1.6, 1.7, .2], [2.7, .8, .3], [1.1, 3.1, -.9], [2.2, 1.4, .7], [.7, 2.2, 1.4], [3.1, 1, -.1], [1.8, 2.9, -.4], [2.5, .6, .5], [3.4, 1.9, -.2], [2.5, 2.4, -.3]];
+const SIGNS = {
+  patrol:    { loop: .125, beats: [[0, 1]], fade: .022, ring: 26 },
+  destroyer: { loop: 1.1,  beats: [[0, 1], [.22, .85]], fade: .075, ring: 7 },
+  trawler:   { loop: 1.32, beats: [[0, .9], [.33, .7], [.66, .9]], fade: .05, ring: 13 },   // the beat at .99 is missing
+  hospital:  { loop: .7,   swell: [.6, 1], high: .55 },
+  mini:      { loop: .07,  swell: [.1, 1], high: .6 },
+  hunter:    { loop: 1.25, swell: [0, .75], high: .8, waves: 8 },
+  torpedo:   { loop: .042, swell: [.2, 1], high: .7 },
+  whale:     { loop: 24,   notes: SONG },
+  mimic:     { loop: 4,    notes: SONG.slice(0, 3) },   // one phrase, over and over
+};
+// The note being sung, and how far into it we are.
+function noteAt(sign, t) {
+  let k = ((t % sign.loop) + sign.loop) % sign.loop;
+  for (const n of sign.notes) { if (k < n[0]) return [n, k]; k -= n[0]; }
+  return [sign.notes.at(-1), sign.notes.at(-1)[0]];
+}
+// How strong a vessel's sound is at a moment, from 0 to 1.
+function beat(type, t) {
+  const S = SIGNS[type], k = ((t % S.loop) + S.loop) % S.loop;
+  if (S.beats) return Math.max(...S.beats.map(([at, high]) => high * Math.exp(-((k - at + S.loop) % S.loop) / S.fade)));
+  if (S.swell) { const [lo, hi] = S.swell; return lo + (hi - lo) * (.5 - .5 * Math.cos(k / S.loop * TAU)); }
+  const [n, at] = noteAt(S, t); return Math.max(0, Math.sin(at / n[0] * Math.PI)) ** .5;
+}
+// The height of its drawn wave at a moment, from -1 to 1.
+function shape(type, t) {
+  const S = SIGNS[type], k = ((t % S.loop) + S.loop) % S.loop;
+  if (S.beats) return S.beats.reduce((sum, [at, high]) => { const j = (k - at + S.loop) % S.loop; return sum + high * Math.exp(-j / S.fade) * Math.sin(j * S.ring * TAU); }, 0);
+  if (S.waves) return S.high * beat(type, t) / S.swell[1] * Math.sin(k / S.loop * S.waves * TAU);
+  if (S.swell) return S.high * Math.sin(k / S.loop * TAU);
+  const [n, at] = noteAt(S, t); return .95 * beat(type, t) * Math.sin(TAU * (n[1] * at + n[2] * at * at / 2));
+}
+
 const WAVES = [
   { brief: 'Engines ahead. Aim at a sound and hold still to identify it, then fire.', units: { patrol: 3 } },
   { brief: 'Not every engine is an enemy. Listen before you shoot.', units: { patrol: 4, trawler: 1 } },

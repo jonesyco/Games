@@ -8,7 +8,7 @@ const only = process.argv[2];
 assert(!only || ['rules', 'beginner', 'decent', 'expert', 'always', 'never', 'racing', 'surfaced'].includes(only), 'unknown part: ' + only);
 const html = readFileSync(new URL('./deepframe.html', import.meta.url), 'utf8');
 const core = html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
-const API = 'DEG TYPES FISH LURE PING MOVE SHALLOW DEEP add sub len flat wrap clamp norm newGame spawn step signal heard sensed surfaced offBearing lockFor waveSpec noise BOAT REFITS fit choose'.split(' ');
+const API = 'DEG TYPES FISH LURE PING MOVE SHALLOW DEEP add sub len flat wrap clamp norm newGame spawn step signal heard sensed surfaced offBearing lockFor waveSpec noise BOAT REFITS fit choose SIGNS beat shape'.split(' ');
 const D = new Function(core + `; return { ${API.map(k => `${k}: typeof ${k} === 'undefined' ? undefined : ${k}`)} };`)();
 const rng = s => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 2 ** 32; };
 const DT = 1 / 60, idle = { yaw: 0, pitch: 0, dive: 0, ping: false, fire: false, decoy: false };
@@ -280,6 +280,21 @@ test('a hunter sunk or shaken off while flooding does not fire', () => {
 });
 test('an unidentified mimic does not give itself away', () => {
   for (const known of [false, true]) { const g = quiet(), c = D.spawn(g, 'mimic', [0, -90, -300]); c.known = known; D.step(g, DT, { ...idle, yaw: 3 }); assert(c.alert); assert.equal(names(g).includes('alert'), known); }
+});
+
+// ── The sound of each vessel ───────────────────────────────────
+const gap = (f, h, secs) => { let d = 0, n = 0; for (let t = 0; t < secs; t += .005) { d += Math.abs(f(t) - h(t)); n++; } return d / n; };
+const pairs = VESSELS.flatMap((a, i) => VESSELS.slice(i + 1).map(b => [a, b])).filter(p => p.join() !== 'mimic,whale');   // those two differ only over time, tested below
+test('every vessel has its own rhythm', () => { for (const [a, b] of pairs) { const d = gap(t => D.beat(a, t), t => D.beat(b, t), 5); assert(d > .1, `${a} and ${b}: ${d.toFixed(3)}`); } });
+test('drawn sounds differ too', () => { for (const [a, b] of pairs) { const d = gap(t => D.shape(a, t), t => D.shape(b, t), 1.6); assert(d > .1, `${a} and ${b}: ${d.toFixed(3)}`); } });
+test('strengths and heights stay in bounds', () => { for (const k of [...VESSELS, 'torpedo']) for (let t = 0; t < 30; t += .01) { const b = D.beat(k, t), s = D.shape(k, t); assert(b >= 0 && b <= 1 && s >= -1 && s <= 1, `${k} at ${t}: ${b}, ${s}`); } });
+test('a mimic repeats itself and a whale does not', () => {
+  const shift = (type, by) => gap(t => D.shape(type, t), t => D.shape(type, t + by), 4);
+  assert(shift('mimic', 4) < 1e-9); assert(gap(t => D.shape('mimic', t), t => D.shape('whale', t), 3.9) < 1e-9);
+  for (let by = 2; by <= 20; by += .05) assert(shift('whale', by) > .1, 'whale repeats after ' + by);
+});
+test('sounds join up where they repeat', () => {
+  for (const k of ['hospital', 'mini', 'hunter', 'torpedo', 'whale', 'mimic']) { const l = D.SIGNS[k].loop; assert(Math.abs(D.shape(k, l - 1e-4) - D.shape(k, l)) < .05, k); assert(Math.abs(D.beat(k, l - 1e-4) - D.beat(k, l)) < .05, k); }
 });
 
 // ── Refits ─────────────────────────────────────────────────────
