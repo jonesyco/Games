@@ -273,9 +273,9 @@ test('a ping is answered in about two seconds', () => {
   const shot = diary(g, 5).find(e => e.e === 'launch'); assert(shot && shot.t > 1.8 && shot.t < 2.2, String(shot?.t));
 });
 test('a hunter sunk or shaken off while flooding does not fire', () => {
-  for (const spoil of [(g, c) => { g.contacts = []; }, (g, c) => { c.alert = false; c.pos = [0, -90, -900]; }, (g, c) => { c.pos = [0, -90, -1300]; }]) {
+  for (const spoil of [(g, c) => { g.fish.push({ pos: D.add(c.pos, [0, 0, 30]), vel: [0, 0, -110], speed: 110, target: c, life: 5 }); }, (g, c) => { c.alert = false; c.pos = [0, -90, -900]; }, (g, c) => { c.pos = [0, -90, -1300]; }]) {
     const g = quiet(), c = D.spawn(g, 'hunter', [0, -90, -380]); run(g, 30, {}, () => !(c.flood > .5)); assert(c.flood > .5); names(g);
-    spoil(g, c); assert(!diary(g, 3).some(e => e.e === 'launch')); assert.equal(g.contacts.includes(c) ? c.flood : 0, 0);
+    spoil(g, c); const log = diary(g, 3); assert(log.some(e => e.e === 'kill') === !g.contacts.includes(c)); assert(!log.some(e => e.e === 'launch')); assert.equal(g.contacts.includes(c) ? c.flood : 0, 0);
   }
 });
 test('an unidentified mimic does not give itself away', () => {
@@ -336,8 +336,15 @@ test('refits change play, not just numbers', () => {
   const answered = g => { const c = still(g, 'hunter', [0, -90, -620]); D.step(g, DT, { ...idle, ping: true }); run(g, 3.5); return names(g).includes('launch'); };
   assert(answered(quiet()) && !answered(refitted('soft')));
 });
+test('a refit changes the reload already under way', () => {
+  for (const [id, secs] of [['tube', 8.5], ['loaders', 5.5]]) { const g = refitted(id); g.tubes--; let t = 0; while (g.tubes < g.boat.tubes) { D.step(g, DT, idle); t += DT; } assert(Math.abs(t - secs) < .05, id + ' ' + t); }
+});
+test('sounds use a sample rate every browser accepts', () => { const m = html.match(/RATE = S\.notes \? (\d+) : (\d+)/); assert(m && +m[1] >= 8000 && +m[2] >= 8000); });   // Firefox refuses less than 8000
 test('the loudest boat can still hear', () => {
-  const g = refitted('racing', 'tanks'); g.speed = 40; assert(D.signal(g, still(g, 'patrol', [100, -90, 0])) > 0);
+  for (const ids of [['racing'], ['racing', 'tanks']]) for (const depth of [D.SHALLOW, -90, D.DEEP]) for (const type of ['patrol', 'torpedo']) {
+    const g = refitted(...ids); g.depth = depth; g.speed = 40; assert(D.heard(g, still(g, type, [250, depth, 0])), `${ids} ${depth} ${type}`);
+    const stock = quiet(depth); stock.speed = 30; assert(D.signal(g, g.contacts[0]) < D.signal(stock, still(stock, type, [250, depth, 0])));   // but it still costs you
+  }
 });
 test('clearing a wave offers three different refits and the sea waits', () => {
   const g = cleared(); assert.equal(new Set(g.offer).size, 3); assert(g.offer.every(id => id in D.REFITS));

@@ -53,7 +53,7 @@
 | `soft` | answer × 450/650, light × 3/4 |
 | `rack` | lures + 2 and `g.decoys` + 2, cool × 1.5 |
 
-`noise(g)` becomes `|speed| / 30 * boat.noise`. Steering uses the plain speed fraction `|speed| / boat.ahead`, not noise. Hearing lost to noise is capped at 90%. A traced hunter or mimic fires from `max(boat.answer, its normal firing range)`.
+`noise(g)` becomes `|speed| / 30 * boat.noise`. Steering uses the plain speed fraction `|speed| / boat.ahead`, not noise. Hearing lost to noise is capped at 65%. A traced hunter or mimic fires from `max(boat.answer, its normal firing range)`.
 
 - [ ] **Step 1: Write failing tests**
   - `an unmodified boat has today's figures`: `assert.deepEqual(D.newGame(rng(1)).boat, D.BOAT)`, plus the literal values above.

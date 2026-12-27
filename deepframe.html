@@ -136,11 +136,11 @@ const BOAT = { ahead: MOVE.ahead, noise: 1, turn: MOVE.turn, hear: 1, scan: 1, c
 // One is chosen after each wave. Every gain has a price.
 const REFITS = {
   quiet:   { name: 'Quiet propeller',    gain: '40% less noise when moving',             cost: 'Top speed 20% lower',                   apply: b => { b.noise *= .6; b.ahead *= .8; } },
-  racing:  { name: 'Racing screws',      gain: 'Top speed a third higher',               cost: '30% more noise',                        apply: b => { b.ahead *= 4 / 3; b.noise *= 1.3; } },
+  racing:  { name: 'Racing screws',      gain: 'Top speed a third higher',               cost: '30% more noise, and more still at speed', apply: b => { b.ahead *= 4 / 3; b.noise *= 1.3; } },
   array:   { name: 'Towed array',        gain: 'Hear 25% better',                        cost: 'Turn 30% slower',                       apply: b => { b.hear *= 1.25; b.turn *= .7; } },
   ear:     { name: 'Trained ear',        gain: 'Identify sounds 30% faster',             cost: 'Listening beam 25% narrower',           apply: b => { b.scan /= .7; b.cone *= .75; } },
-  tube:    { name: 'Fifth tube',         gain: 'One more torpedo tube',                  cost: 'Reloading takes 20% longer',            apply: (b, g) => { b.tubes++; g.tubes++; b.reload *= 8.5 / 7; } },
-  loaders: { name: 'Fast loaders',       gain: 'Reloading takes 20% less time',          cost: 'One fewer torpedo tube',                apply: (b, g) => { b.reload *= 5.5 / 7; b.tubes--; g.tubes = Math.min(g.tubes, b.tubes); } },
+  tube:    { name: 'Fifth tube',         gain: 'One more torpedo tube',                  cost: 'Reloading takes 20% longer',            apply: (b, g) => { b.tubes++; g.tubes++; b.reload *= 8.5 / 7; g.reload *= 8.5 / 7; } },
+  loaders: { name: 'Fast loaders',       gain: 'Reloading takes 20% less time',          cost: 'One fewer torpedo tube',                apply: (b, g) => { b.reload *= 5.5 / 7; g.reload *= 5.5 / 7; b.tubes--; g.tubes = Math.min(g.tubes, b.tubes); } },
   hot:     { name: 'Hot torpedoes',      gain: 'Your torpedoes run 27% faster',          cost: 'Lock range 20% shorter',                apply: b => { b.fish *= 14 / 11; b.reach *= .8; } },
   seekers: { name: 'Long-range seekers', gain: 'Lock range 25% longer',                  cost: 'Your torpedoes run 18% slower',         apply: b => { b.reach *= 1.25; b.fish *= 9 / 11; } },
   hull:    { name: 'Thick hull',         gain: 'One more hull section',                  cost: 'Top speed 15% lower',                   apply: (b, g) => { b.hull++; g.hull++; b.ahead *= .85; } },
@@ -263,7 +263,7 @@ const deepness = g => Math.max(0, SHALLOW - g.depth) / (SHALLOW - DEEP);   // 0 
 const surfaced = g => g.depth > -6;
 const noise = g => Math.abs(g.speed) / MOVE.ahead * g.boat.noise;   // 0 stopped, 1 flat out in the boat as launched
 const way = g => aimDir(g.heading, 0).map(v => v * g.speed);        // your velocity
-const signal = (g, c) => c.T.loud * g.boat.hear * (1 - .4 * deepness(g)) * (1 - Math.min(.9, MOVE.deafen * noise(g))) * (surfaced(g) ? SURFACE.deaf : 1) / (1 + (len(sub(c.pos, here(g))) / 450) ** 2);
+const signal = (g, c) => c.T.loud * g.boat.hear * (1 - .4 * deepness(g)) * (1 - Math.min(.65, MOVE.deafen * noise(g))) * (surfaced(g) ? SURFACE.deaf : 1) / (1 + (len(sub(c.pos, here(g))) / 450) ** 2);
 const heard = (g, c) => signal(g, c) >= LISTEN.floor;
 // Ships can be seen from the surface. Submarines and whales can't.
 const sighted = (g, c) => surfaced(g) && !(c.type in CRUISE) && c.type !== 'torpedo' && len(sub(c.pos, here(g))) < SURFACE.see;
@@ -741,7 +741,7 @@ function makeKit(ctx) {
   function build(type) {
     if (loops[type]) return loops[type];
     const began = performance.now();
-    const S = SIGNS[type], V = VOICE[type], RATE = S.notes ? 6000 : 24000, secs = S.notes ? S.loop : S.loop * Math.ceil(2.5 / S.loop), n = Math.round(secs * RATE), seam = V?.rush ? 1200 : 0;
+    const S = SIGNS[type], V = VOICE[type], RATE = S.notes ? 8000 : 24000, secs = S.notes ? S.loop : S.loop * Math.ceil(2.5 / S.loop), n = Math.round(secs * RATE), seam = V?.rush ? 1200 : 0;
     const d = new Float32Array(n + seam), whole = f => Math.round(f * secs) / secs;   // whole cycles, so the ends meet
     let low = 0, high = 0, turn = 0;
     const [lo, hi, much] = V?.rush || [1, 1, 0], kl = 1 - Math.exp(-TAU * lo / RATE), kh = 1 - Math.exp(-TAU * hi / RATE);
@@ -902,7 +902,7 @@ addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === 'p' || k === 'escape') { if (e.repeat) return; if (mode === 'play') pause(); else if (mode === 'paused' && k === 'p') resume(); return; }
-  if (mode === 'refit' && ['1', '2', '3'].includes(k) && !e.repeat && g.offer?.[k - 1]) { pick(k - 1); return; }
+  if (mode === 'refit' && ['1', '2', '3'].includes(k) && !e.repeat && g.offer?.[k - 1]) { if (performance.now() - refitAt > 150) pick(k - 1); return; }   // time for the mouse to be let go
   if (mode !== 'play') return;
   if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
   if (!e.repeat) { if (k === ' ') input.fire = true; if (k === 'e') input.ping = true; if (k === 'f') input.decoy = true; if (k === 'q') input.surface = true; }
