@@ -1,11 +1,11 @@
 // Tests DeepFrame's rules, then has simulated captains play full games to check the difficulty.
 // Run: node check-deepframe.mjs
-// Or one part: add rules or captains.
+// Or one part, so parts can run side by side: add rules, beginner, decent, expert, always or never.
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const only = process.argv[2];
-assert(!only || ['rules', 'captains'].includes(only), 'unknown part: ' + only);
+assert(!only || ['rules', 'beginner', 'decent', 'expert', 'always', 'never'].includes(only), 'unknown part: ' + only);
 const html = readFileSync(new URL('./deepframe.html', import.meta.url), 'utf8');
 const core = html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
 const API = 'DEG TYPES FISH LURE PING SHALLOW DEEP add sub len flat wrap clamp norm newGame spawn step signal heard offBearing lockFor waveSpec'.split(' ');
@@ -132,3 +132,97 @@ test('a friendly in the way is a strike, and three end the game', () => {
 test('losing the whole hull ends the game', () => {
   const g = quiet(); g.hull = 1; D.spawn(g, 'torpedo', [0, -90, -200]); run(g, 10); assert(g.over); assert.equal(g.hull, 0);
 });
+
+test('an early depth change slips a torpedo, a late one does not', () => {
+  // With room to run: down from the middle, up from the deep.
+  const hull = (react, dir) => { const depth = dir > 0 ? -90 : -140, g = quiet(depth); D.spawn(g, 'torpedo', [0, depth, -400]); run(g, react); run(g, 20, { dive: dir }); return g.hull; };
+  for (const dir of [1, -1]) { assert.equal(hull(1, dir), 5); assert.equal(hull(5, dir), 4); }
+});
+test('a torpedo fired from hunting range can be dodged from any depth', () => {
+  for (const from of [350, 400, 470]) for (let depth = D.SHALLOW; depth >= D.DEEP; depth -= 10) {
+    const g = quiet(depth); D.spawn(g, 'torpedo', [0, depth, -from]); run(g, 1); run(g, 20, { dive: depth < -110 ? -1 : 1 });
+    assert.equal(g.hull, 5, `${from} away, ${depth} deep`);
+  }
+});
+test('a ping draws fire from a hunter, even a distant one', () => {
+  const first = ping => { const g = quiet(), c = D.spawn(g, 'hunter', [0, -90, -600]); c.alert = true; c.timer = 12; let t = 0;
+    run(g, 15, { ping }, () => { t += DT; return !names(g).includes('launch'); }); return t; };
+  assert(first(true) < 4 && first(false) > 10);
+});
+
+// ── Waves ──────────────────────────────────────────────────────
+test('waves contain exactly what was designed', () => {
+  const want = [{ patrol: 3 }, { patrol: 4, trawler: 1 }, { mini: 3, patrol: 2, whale: 1 }, { hunter: 1, patrol: 3, whale: 1 }, { destroyer: 1, patrol: 2, mini: 2, hospital: 1 },
+    { hunter: 3, mini: 2, trawler: 1 }, { mimic: 1, whale: 2, mini: 3, hunter: 1 }, { destroyer: 2, hunter: 2, mini: 2, patrol: 2, hospital: 1, whale: 1 }];
+  want.forEach((units, i) => {
+    const got = {}, spec = D.waveSpec(i + 1, rng(3)); for (const q of spec.queue) got[q.type] = (got[q.type] || 0) + 1;
+    assert.deepEqual(got, units, `wave ${i + 1}`); assert(spec.brief);
+  });
+  for (let n = 9; n < 40; n++) assert(D.waveSpec(n, rng(n)).queue.every(q => q.type in D.TYPES && Number.isFinite(q.at)));
+});
+test('clearing a wave pays out, repairs the hull and adds a decoy', () => {
+  const g = D.newGame(rng(1)); run(g, 2.1); assert.equal(g.wave, 1); assert(names(g).includes('wave'));
+  g.queue = []; g.contacts = []; g.hull = 3; D.step(g, DT, idle);
+  assert.equal(g.hull, 4); assert.equal(g.decoys, 3); assert.equal(g.score, 300); assert(g.resting); assert(names(g).includes('clear'));
+});
+test('an ignored wave still ends the game', () => {
+  for (let s = 1; s <= 5; s++) { const g = D.newGame(rng(s)); run(g, 900, {}, () => !g.over); assert(g.over, 'seed ' + s); }
+});
+test('the last hostile always closes in', () => {
+  for (const type of ENEMIES) for (let s = 1; s <= 10; s++) {
+    const g = D.newGame(rng(s)); g.rest = 1e9; g.wave = 8; const c = D.spawn(g, type); let near = 1e9;
+    run(g, 90, {}, () => (near = Math.min(near, range(g, c))) >= 500); assert(near < 500, type);
+  }
+});
+
+// ── Simulated captains ─────────────────────────────────────────
+// They react late, turn at a set speed, never aim perfectly, and only know about what they can hear or see.
+function play(seed, skill, pinging = 'smart') {
+  const R = rng(seed), g = D.newGame(R); let t = 0, yaw = 0, target = null, wait = 0, noise = 0, nT = 0, hush = 0, shots = 0;
+  const seen = new Map(), late = c => { if (!seen.has(c)) seen.set(c, t); return t - seen.get(c) > skill.react; };
+  while (!g.over && t < 2400 && g.wave <= 20) {
+    if ((nT -= DT) < 0) { nT = .4; noise = (R() - .5) * skill.noise; }
+    const sensed = g.contacts.filter(c => c.lit > 0 || D.heard(g, c)), arms = c => ['torpedo', 'charge'].includes(c.type);
+    const prey = sensed.filter(c => !arms(c) && (!c.known || c.T.hostile));
+    const busy = c => g.fish.filter(m => m.target === c).length >= c.hp;
+    const danger = c => range(g, c) / c.speed + (busy(c) ? 100 : 0);
+    const best = prey.sort((a, b) => danger(a) - danger(b))[0];
+    if (!prey.includes(target) || busy(target)) target = null;
+    if (best && best !== target && (!target || danger(best) < danger(target) - 4)) { target = best; wait = skill.react; }
+    let fire = false;
+    if ((wait -= DT) < 0 && target) {
+      const m = skill.turn * DT;
+      yaw = D.wrap(yaw + D.clamp(D.wrap(Math.atan2(target.pos[0], -target.pos[2]) + noise - yaw), -m, m));
+      fire = target.known && g.seek === target && !busy(target) && g.tubes > 0 && t - shots > skill.react;
+      if (fire) shots = t;
+    }
+    // Ping when there is nothing to hear, or when a torpedo arrives from something that can't be heard.
+    const ghost = sensed.some(c => c.type === 'torpedo') && !prey.some(c => ['hunter', 'mimic'].includes(c.type));
+    hush = g.contacts.length && (!prey.length || ghost) ? hush + DT : 0;
+    const ping = pinging === 'always' || (pinging === 'smart' && hush > 4 + skill.react);
+    const charge = sensed.find(c => c.type === 'charge' && late(c)), fish = sensed.find(c => c.type === 'torpedo' && !c.fooled && late(c));
+    const decoy = !!fish && range(g, fish) < 250 && g.decoys > 0 && !g.lures.length;
+    const dive = charge ? (charge.set < -115 ? -1 : 1) : fish ? (fish.dodge ??= g.depth < -110 ? -1 : 1) : Math.abs(g.depth + 90) > 2 ? Math.sign(g.depth + 90) : 0;
+    D.step(g, DT, { yaw, pitch: 0, dive, ping, fire, decoy }); g.events.length = 0; t += DT;
+    for (const c of g.contacts) assert(c.pos.every(Number.isFinite) && c.pos[1] <= 0 && c.pos[1] > -230, `${c.type} left the world`);
+  }
+  return { wave: g.wave, t, stuck: !g.over && g.wave <= 20, over: g.over };
+}
+const SKILL = { beginner: { react: 1.5, turn: .8, noise: .16 }, decent: { react: .8, turn: 1.6, noise: .08 }, expert: { react: .35, turn: 3, noise: .03 } };
+function crew(name, pinging) {
+  const runs = Array.from({ length: 30 }, (_, i) => play(100 + i, SKILL[name], pinging)), w = runs.map(r => r.wave).sort((a, b) => a - b);
+  return { mid: w[15], mean: w.reduce((a, b) => a + b) / 30, lo: w[0], hi: w.at(-1), stuck: runs.filter(r => r.stuck).length, strikes: runs.filter(r => /friendlies/.test(r.over)).length, mins: runs.map(r => r.t / 60).sort((a, b) => a - b)[15].toFixed(1) };
+}
+const report = (ok, line) => { console.log((ok ? 'ok   ' : 'FAIL ') + line); if (!ok) process.exitCode = 1; };
+const show = r => `wave ${r.mid} (range ${r.lo} to ${r.hi}, mean ${r.mean.toFixed(1)}), median game ${r.mins} min, ${r.strikes} lost to strikes, ${r.stuck} stuck`;
+let decent;
+const baseline = () => decent ??= crew('decent', 'smart');
+for (const [name, lo, hi] of [['beginner', 3, 9], ['decent', 5, 16], ['expert', 9, 99]]) {
+  if (only && only !== name) continue;
+  const r = name === 'decent' ? baseline() : crew(name, 'smart'); report(r.mid >= lo && r.mid <= hi && !r.stuck, `${name} captain reaches ${show(r)}`);
+}
+// Neither pinging all the time nor never pinging should beat pinging only when there is nothing to hear.
+for (const extreme of ['always', 'never']) {
+  if (only && only !== extreme) continue;
+  const r = crew('decent', extreme); report(baseline().mid >= r.mid, `pinging ${extreme} is no better than wave ${baseline().mid}: ${show(r)}`);
+}

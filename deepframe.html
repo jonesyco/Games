@@ -27,10 +27,11 @@ const SHALLOW = -40, DEEP = -180, DIVE_SPEED = 14, HIDDEN = -110;
 const PING = { range: 1000, light: 4, cool: 6 };
 const LISTEN = { cone: 8 * DEG, time: 2.5, floor: .15 };
 // Homing torpedoes only leave the tube with a lock. Decoys pull enemy torpedoes off you for good.
-const FISH = { max: 4, reload: 9, speed: 110, damage: 1, life: 10, cone: 25 * DEG };
+const FISH = { max: 4, reload: 7, speed: 110, damage: 1, life: 10, cone: 25 * DEG };
 const LURE = { max: 3, life: 10, range: 500, speed: 25 };
 const BLAST = 30, HULL = 5, MAX_STRIKES = 3, SONAR = 10;
-const GIVE_UP = 8, BREAK_TIME = 5;
+const TRACK = 6;   // how fast an enemy torpedo follows you up or down; you manage 14
+const HUNT = 1.25, SEARCH = .7, GIVE_UP = 8, BREAK_TIME = 5;
 
 // loud: how well it carries. sig: what it sounds like. threat: has to be dealt with before the wave can end.
 const TYPES = {
@@ -47,6 +48,37 @@ const TYPES = {
 };
 const FRIENDS = ['whale', 'trawler', 'hospital'], ORDNANCE = ['torpedo', 'charge'];
 const CRUISE = { mini: -80, hunter: -110, mimic: -60, whale: -60 };   // everything else stays on the surface
+
+const WAVES = [
+  { brief: 'Engines ahead. Aim at a sound and hold still to identify it, then fire.', units: { patrol: 3 } },
+  { brief: 'Not every engine is an enemy. Listen before you shoot.', units: { patrol: 4, trawler: 1 } },
+  { brief: 'Mini subs. They ram, so take them early.', units: { mini: 3, patrol: 2, whale: 1 } },
+  { brief: 'Something quiet is out there. You may have to ping.', units: { hunter: 1, patrol: 3, whale: 1 } },
+  { brief: 'Destroyer. When the charges drop, change depth.', units: { destroyer: 1, patrol: 2, mini: 2, hospital: 1 } },
+  { brief: 'Hunter pack. Save your decoys for their torpedoes.', units: { hunter: 3, mini: 2, trawler: 1 } },
+  { brief: 'One of these whales is not a whale.', units: { mimic: 1, whale: 2, mini: 3, hunter: 1 } },
+  { brief: 'They all know you are down here somewhere.', units: { destroyer: 2, hunter: 2, mini: 2, patrol: 2, hospital: 1, whale: 1 } },
+];
+
+function waveSpec(n, rand) {
+  let spec = WAVES[n - 1];
+  if (!spec) {
+    // Past the scripted waves: spend a growing budget at random.
+    const cost = { patrol: 1.5, mini: 2, hunter: 3.5, mimic: 3, destroyer: 5 }, units = {};
+    let budget = 22 + (n - 8) * 4;
+    while (budget >= 1.5) {
+      const options = Object.keys(cost).filter(t => cost[t] <= budget && !(t === 'destroyer' && units[t] >= 3));
+      const t = options[Math.floor(rand() * options.length)];
+      units[t] = (units[t] || 0) + 1; budget -= cost[t];
+    }
+    for (const t of FRIENDS) if (rand() < .5) units[t] = 1;
+    spec = { brief: 'More engines, all bearings.', units };
+  }
+  const list = Object.entries(spec.units).flatMap(([t, k]) => Array(k).fill(t));
+  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  const gap = Math.max(4.5, 10 - n * .45);
+  return { brief: spec.brief, queue: list.map((type, i) => ({ type, at: 1 + i * gap * (.8 + rand() * .4) })).sort((a, b) => a.at - b.at) };
+}
 
 function newGame(rand = Math.random) {
   return {
@@ -87,7 +119,7 @@ function spawn(g, type, at) {
   const dir = norm(sub([Math.cos(b) * off, 0, Math.sin(b) * off], level(pos)));
   const c = {
     id: g.nextId++, type, T, pos, prev: pos, speed, side, hp: T.hp, age: 0, vel: (len(dir) ? dir : [0, 0, -1]).map(v => v * speed),
-    known: ORDNANCE.includes(type), scan: 0, lit: 0, alert: false, lost: 0, timer: 3, sonar: 4, salvo: 0, away: 0, fooled: null, gone: false,
+    known: ORDNANCE.includes(type), scan: 0, lit: 0, alert: false, lost: 0, timer: 3, traced: false, sonar: 4, salvo: 0, away: 0, fooled: null, gone: false,
   };
   g.contacts.push(c);
   return c;
@@ -115,7 +147,7 @@ function launch(g, c, type) {
   if (type === 'charge') {   // thrown so it sinks past you at the depth you were at
     const t = Math.max(.1, (c.pos[1] - g.depth) / s.speed);
     s.set = g.depth; s.vel = [to[0] / t, -s.speed, to[2] / t];
-  } else s.vel = norm(to).map(v => v * s.speed);
+  } else s.vel = norm(level(to)).map(v => v * s.speed);
   g.events.push({ e: 'launch', what: type, pos: c.pos });
 }
 
@@ -149,7 +181,10 @@ function think(g, c, dt) {
   if (c.type === 'charge') { /* just sinks */ }
   else if (c.type === 'torpedo') {
     c.fooled ??= g.lures.find(l => len(sub(l.pos, c.pos)) < LURE.range) || null;
-    if (!c.fooled) head(to, 1); else if (c.fooled.life > 0) head(sub(c.fooled.pos, c.pos), 1.6);
+    // Homes well sideways but follows depth slowly, and never turns back. Once fooled or past you, it runs on until spent.
+    if (!c.fooled && dot(level(to), c.vel) < 0 && wide > 18) c.missed = true;
+    const goal = c.fooled ? c.fooled.life > 0 && c.fooled.pos : !c.missed && me;
+    if (goal) { head(level(sub(goal, c.pos)), c.fooled ? 1.6 : 1); c.pos = add(c.pos, [0, clamp(goal[1] - c.pos[1], -TRACK * dt, TRACK * dt), 0]); }
     if (c.age > 20) c.gone = true;
   } else if (!c.T.hostile) {
     if (wide > 800 && dot(level(c.pos), c.vel) > 0) c.gone = true;
@@ -165,9 +200,10 @@ function think(g, c, dt) {
       if (wide > 60) head([Math.sin(a), 0, -Math.cos(a)]);
     } else if (c.type === 'mini') head(to, 1.1);
     else if (c.type === 'hunter' || c.type === 'mimic') {
-      const r = c.type === 'hunter' ? 450 : 350, pull = (r - wide) / 80;
+      const r = c.type === 'hunter' ? 400 : 350, pull = (r - wide) / 80;
       head(wide > r + 40 ? level(to) : [out[2] * c.side + out[0] * pull, 0, -out[0] * c.side + out[2] * pull]);
-      if (c.timer <= 0 && dist < r + 70) { launch(g, c, 'torpedo'); c.timer = 14; }
+      // A ping tells them exactly where to shoot, from much further out.
+      if (c.timer <= 0 && dist < (c.traced ? 650 : r + 70)) { launch(g, c, 'torpedo'); c.timer = 18; c.traced = false; }
     } else if ((c.away -= dt) > 0) { if (wide > 60) head(add(out, [out[2] * c.side, 0, -out[0] * c.side], .6)); }
     else {   // boats run in overhead, drop charges, and swing round again
       if (wide > 60) head(level(to));
@@ -184,11 +220,14 @@ function think(g, c, dt) {
     if (below && c.type !== 'mini' && c.alert) c.pos = add(c.pos, [0, clamp(g.depth - c.pos[1], -6 * dt, 6 * dt), 0]);
   }
 
-  c.prev = c.pos; c.pos = add(c.pos, c.vel, dt);
+  // Hunting pace once alerted, a slow search until then.
+  const pace = c.T.hostile && !ORDNANCE.includes(c.type) ? (c.alert ? HUNT : SEARCH) : 1;
+  c.prev = c.pos; c.pos = add(c.pos, c.vel, dt * pace);
   if (c.pos[1] > 0) c.pos = level(c.pos);
   if (c.gone) return;
   const near = len(sub(self(g), c.pos));
   if (c.type === 'charge') { if (c.pos[1] <= c.set) impact(g, c, near < BLAST); }
+  else if (c.missed) return;
   else if (c.fooled) { if (c.fooled.life > 0 && len(sub(c.fooled.pos, c.pos)) < 12) impact(g, c, false); }
   else if (near < 18 && (c.type === 'torpedo' || c.type === 'mini')) impact(g, c, true);
 }
@@ -211,10 +250,28 @@ function step(g, dt, input) {
   g.clock += dt; g.yaw = input.yaw; g.pitch = input.pitch;
   g.depth = clamp(g.depth - input.dive * DIVE_SPEED * dt, DEEP, SHALLOW);
 
+  // Waves
+  if (g.resting) {
+    if ((g.rest -= dt) <= 0) {
+      const spec = waveSpec(++g.wave, g.rand);
+      g.resting = false; g.queue = spec.queue; g.brief = spec.brief; g.clock = 0; g.waveStrikes = 0;
+      g.events.push({ e: 'wave' });
+    }
+  } else {
+    while (g.queue.length && g.queue[0].at <= g.clock) spawn(g, g.queue.shift().type);
+    if (!g.queue.length && !g.contacts.some(c => c.T.threat)) {
+      const bonus = g.hull * 100, repaired = g.hull < HULL && !g.waveStrikes;
+      if (repaired) g.hull++;
+      g.score += bonus; g.decoys = Math.min(LURE.max, g.decoys + 1);
+      g.resting = true; g.rest = BREAK_TIME;
+      g.events.push({ e: 'clear', bonus, repaired });
+    }
+  }
+
   g.pingCool = Math.max(0, g.pingCool - dt);
   if (input.ping && !g.pingCool) {
     g.pingCool = PING.cool; g.events.push({ e: 'ping' });
-    for (const c of g.contacts) if (len(sub(c.pos, self(g))) < PING.range) { c.lit = PING.light + dt; alarm(g, c); }
+    for (const c of g.contacts) if (len(sub(c.pos, self(g))) < PING.range) { c.lit = PING.light + dt; alarm(g, c); c.timer = Math.min(c.timer, 2); c.traced = true; }
   }
 
   for (const c of [...g.contacts]) think(g, c, dt);
