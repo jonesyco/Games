@@ -40,8 +40,8 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
   #touch .r { flex-direction: row; } #touch .r button { width: 78px; height: 46px; font-size: 12px; }
 }
 
-#menu { position: fixed; inset: 0; overflow: auto; display: flex; background: #01070cd8; padding: 20px; }
-#menu.hide { display: none; }
+#menu, #refit { position: fixed; inset: 0; overflow: auto; display: flex; background: #01070cd8; padding: 20px; }
+#menu.hide, #refit.hide { display: none; }
 #card { zoom: var(--ui); margin: auto; max-width: 720px; width: 100%; text-align: center; }
 #card h1 { font-size: clamp(32px, 8vw, 58px); letter-spacing: .14em; color: #3fe0c8; text-shadow: 0 0 30px #3fe0c888; }
 #sub { font-size: 15px; line-height: 1.55; margin: 8px auto 16px; max-width: 600px; white-space: pre-line; }
@@ -56,6 +56,14 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 .row button { padding: 11px 22px; font-size: 14px; }
 .row .minor { border-width: 1px; font-size: 12px; }
+#refit > div { zoom: var(--ui); margin: auto; max-width: 780px; width: 100%; text-align: center; }
+#refit h2 { font-size: clamp(22px, 5vw, 32px); letter-spacing: .12em; color: #3fe0c8; }
+#refit p { font-size: 15px; line-height: 1.5; margin: 6px 0 16px; white-space: pre-line; }
+#cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.card { padding: 14px 12px; text-align: left; font-size: 14px; line-height: 1.45; letter-spacing: 0; display: flex; flex-direction: column; gap: 8px; color: #a9dcd8; }
+.card b { font-size: 16px; color: #fff; } .card .up { color: #7dffb0; } .card .down { color: #ffb080; }
+#skip { padding: 11px 22px; font-size: 14px; border-width: 1px; }
+@media (max-width: 599px) { #cards { grid-template-columns: 1fr; } .card { padding: 10px 12px; gap: 4px; } }
 @media (max-width: 700px) {
   #tl { top: 24px; left: 28px; } #tr { top: 24px; right: 28px; } #br { right: 28px; width: 130px; }
   #tl b { font-size: 16px; } .panel { font-size: 11px; } #hull { font-size: 14px; } #tubes { font-size: 11px; } #msg { top: 26%; padding: 0 40px; font-size: 14px; }
@@ -85,6 +93,13 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
     <button id="mode" class="minor"></button>
     <button id="mute" class="minor"></button>
   </div>
+</div></div>
+
+<div id="refit" class="hide" role="dialog" aria-labelledby="refit-title"><div>
+  <h2 id="refit-title"></h2>
+  <p id="refit-sub"></p>
+  <div id="cards"></div>
+  <button id="skip">Keep the boat as it is</button>
 </div></div>
 
 <!-- Game rules, with no rendering: check-deepframe.mjs runs this block on its own. -->
@@ -722,26 +737,30 @@ function makeKit(ctx) {
     hunter:    { rush: [180, 620, 1] },
     torpedo:   { hum: [900, .3], rush: [2200, 5200, 1.2] },
   };
-  const began = performance.now(), loops = {};
-  for (const type in SIGNS) {
-    const S = SIGNS[type], V = VOICE[type], RATE = S.notes ? 8000 : 24000, secs = S.notes ? S.loop : S.loop * Math.ceil(2.5 / S.loop), n = Math.round(secs * RATE), seam = V?.rush ? 1200 : 0;
+  const loops = {}; let slowest = 0;
+  function build(type) {
+    if (loops[type]) return loops[type];
+    const began = performance.now();
+    const S = SIGNS[type], V = VOICE[type], RATE = S.notes ? 6000 : 24000, secs = S.notes ? S.loop : S.loop * Math.ceil(2.5 / S.loop), n = Math.round(secs * RATE), seam = V?.rush ? 1200 : 0;
     const d = new Float32Array(n + seam), whole = f => Math.round(f * secs) / secs;   // whole cycles, so the ends meet
     let low = 0, high = 0, turn = 0;
     const [lo, hi, much] = V?.rush || [1, 1, 0], kl = 1 - Math.exp(-TAU * lo / RATE), kh = 1 - Math.exp(-TAU * hi / RATE);
     for (let i = 0; i < d.length; i++) {
-      const t = i / RATE; let v = 0;
-      if (S.notes) { const [note, at] = noteAt(S, t); turn += TAU * (150 + 130 * (note[1] + note[2] * at)) / RATE; v = Math.sin(turn) + .3 * Math.sin(turn * 2) + .1 * Math.sin(turn * 3); }
+      const t = i / RATE; let v = 0, power;
+      if (S.notes) { const [note, at] = noteAt(S, t); turn += TAU * (150 + 130 * (note[1] + note[2] * at)) / RATE; power = note[3] * Math.sqrt(Math.max(0, Math.sin(at / note[0] * Math.PI))); v = Math.sin(turn) + .3 * Math.sin(turn * 2) + .1 * Math.sin(turn * 3); }
       else {
         if (V.hum) { const f = whole(V.hum[0]); for (let k = 1; k < V.hum.length; k++) v += V.hum[k] * Math.sin(TAU * f * k * t); }
         if (much) { const w = rnd(); low += (w - low) * kl; high += (w - high) * kh; v += (high - low) * much * 2; }
       }
-      d[i] = v * beat(type, t);
+      d[i] = v * (power ?? beat(type, t));   // a song's power is worked out above, to save looking up the note twice
     }
     for (let i = 0; i < seam; i++) d[i] = d[i] * Math.sqrt(i / seam) + d[n + i] * Math.sqrt(1 - i / seam);
     let sum = 0; for (let i = 0; i < n; i++) sum += d[i] * d[i];
     const k = .2 / Math.sqrt(sum / n); loops[type] = ctx.createBuffer(1, n, RATE); loops[type].copyToChannel(d.subarray(0, n).map(v => v * k), 0);
+    slowest = Math.max(slowest, performance.now() - began); return loops[type];
   }
-  const took = performance.now() - began;
+  // One at a time in the background, so the game doesn't stutter. One needed sooner is made on the spot.
+  Object.keys(SIGNS).forEach((type, i) => setTimeout(() => build(type), 60 * i));
 
   // One layer of a sound: a source, a sweeping filter and an envelope.
   function layer(out, { wave, f = 200, to = f, filter, cut = 8000, cutTo = cut, q = .7, vol = .2, dur = .2, attack = .002, at = 0 }) {
@@ -803,9 +822,9 @@ function makeKit(ctx) {
   function voice() { const out = gain(0), pan = ctx.createStereoPanner(); out.connect(pan).connect(master); out.connect(gain(.4)).connect(room); return { out, pan, src: null, c: null, idle: 1 }; }
   // Starts a loop part way through, so what you hear matches what is drawn.
   function loop(type, out, from = 0) {
-    const src = ctx.createBufferSource(), b = loops[type]; src.buffer = b; src.loop = true; src.connect(out); src.start(0, from % b.duration); return src;
+    const src = ctx.createBufferSource(), b = build(type); src.buffer = b; src.loop = true; src.connect(out); src.start(0, from % b.duration); return src;
   }
-  const kit = { ctx, play, loop, loops, took, sampling: null, kinds: Object.keys(SOUNDS), hum, motor, pitch, wash, voices: Array.from({ length: 4 }, voice) };
+  const kit = { ctx, play, loop, loops, get slowest() { return slowest; }, sampling: null, kinds: Object.keys(SOUNDS), hum, motor, pitch, wash, voices: Array.from({ length: 4 }, voice) };
   // A few seconds of one vessel, for the menu.
   let sampler = null;
   kit.hush = () => { if (!sampler) return; sampler.out.gain.setTargetAtTime(0, ctx.currentTime, .04); sampler.src.stop(ctx.currentTime + .3); sampler = null; kit.sampling = null; };
@@ -883,6 +902,7 @@ addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === 'p' || k === 'escape') { if (e.repeat) return; if (mode === 'play') pause(); else if (mode === 'paused' && k === 'p') resume(); return; }
+  if (mode === 'refit' && ['1', '2', '3'].includes(k) && !e.repeat && g.offer?.[k - 1]) { pick(k - 1); return; }
   if (mode !== 'play') return;
   if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
   if (!e.repeat) { if (k === ' ') input.fire = true; if (k === 'e') input.ping = true; if (k === 'f') input.decoy = true; if (k === 'q') input.surface = true; }
@@ -915,7 +935,30 @@ function menu(title, text, button) {
   $('hear').textContent = 'Choose a vessel to hear it.'; $('title').textContent = title; $('sub').textContent = text; $('play').textContent = button;
   $('menu').classList.remove('hide'); labels();
 }
-function pause() { mode = 'paused'; menu('PAUSED', `Wave ${g.wave}, score ${g.score}`, 'RESUME'); }
+const fittedText = () => g.fitted.length ? '\nFitted: ' + g.fitted.map(id => REFITS[id].name).join(', ') : '';
+function pause() { mode = 'paused'; menu('PAUSED', `Wave ${g.wave}, score ${g.score}${fittedText()}`, 'RESUME'); }
+// Between waves: the sea waits while you choose.
+let cleared = '', refitAt = 0;
+function openRefit() {
+  mode = 'refit'; release(); $('touch').classList.remove('live'); refitAt = performance.now(); say('', 0);
+  $('refit-title').textContent = `WAVE ${g.wave} CLEAR`;
+  $('refit-sub').textContent = `${cleared}\nChoose one refit for your boat` + (matchMedia('(pointer: coarse)').matches ? '.' : ', with a click or its number.');
+  $('cards').replaceChildren(...g.offer.map((id, i) => {
+    const R = REFITS[id], card = document.createElement('button'); card.className = 'card';
+    for (const [tag, cls, text] of [['b', '', `${i + 1}. ${R.name}`], ['span', 'up', `Gain: ${R.gain}`], ['span', 'down', `Cost: ${R.cost}`]]) { const e = document.createElement(tag); e.className = cls; e.textContent = text; card.append(e); }
+    card.onclick = () => clickPick(i); return card;
+  }));
+  $('refit').classList.remove('hide'); $('refit').scrollTop = 0;
+}
+function pick(i) {
+  if (mode !== 'refit') return;
+  const id = g.offer[i]; choose(g, i); $('refit').classList.add('hide');
+  if (id) { sound('loaded'); say(`${REFITS[id].name} fitted.`, 2.5); }
+  resume();
+}
+// A shot fired just as the wave ended shouldn't choose for you.
+function clickPick(i) { if (performance.now() - refitAt > 500) pick(i); }
+$('skip').onclick = () => clickPick();
 function start() {
   g = newGame(); travelled = [0, 0, 0]; view.yaw = 0; view.pitch = CENTRE; pulseT = 9;
   views.forEach(drop); views.clear(); say('', 0);
@@ -967,14 +1010,14 @@ function handle(ev) {
     case 'impact': sound(ev.hit ? 'impact' : 'boom', ev.pos); boom(ev.pos, ev.hit ? 26 : 16, ev.hit ? 0xff4030 : 0xffa050); shake = ev.hit ? .05 : .015; if (ev.hit) { flash = 1; say('Hull breached!', 2); } break;
     case 'id': sound(ev.friendly ? 'friendly' : 'id', null); say(ev.friendly ? `${ev.name}. Hold fire.` : `${ev.name}. Hostile.`, 1.4); break;
     case 'wave': say(`WAVE ${g.wave}. ${g.brief}`, 6); break;
-    case 'clear': sound('clear'); say(`Wave ${g.wave} clear. +${ev.bonus}${ev.repaired ? '. One hull section patched' : ''}.`, 4); break;
+    case 'clear': sound('clear'); cleared = `+${ev.bonus} points${ev.repaired ? '. One hull section patched' : ''}.`; say(`Wave ${g.wave} clear. ${cleared}`, 4); break;
   }
 }
 function gameOver() {
   mode = 'over';
   const record = g.score > best; if (record) { best = g.score; store.set('best', best); }
   const acc = g.stats.shots ? Math.round(100 * g.stats.hits / g.stats.shots) : 0;
-  menu('GAME OVER', `${g.over}\nWave ${g.wave}, score ${g.score}${record ? ' (new best)' : `, best ${best}`}\n${g.stats.kills} hostiles down, ${acc}% of torpedoes on target`, 'PLAY AGAIN');
+  menu('GAME OVER', `${g.over}\nWave ${g.wave}, score ${g.score}${record ? ' (new best)' : `, best ${best}`}\n${g.stats.kills} hostiles down, ${acc}% of torpedoes on target${fittedText()}`, 'PLAY AGAIN');
 }
 
 // ── Drawing the world ──────────────────────────────────────────
@@ -1194,6 +1237,7 @@ function frame(dt) {
   drawHud(); drawPanels();
   renderer.render(scene, camera);
   if (g.over && mode === 'play') gameOver();
+  else if (g.offer && mode === 'play') openRefit();
 }
 menu('DeepFrame', 'You are alone in the dark, and so are they. Aim at a sound and hold still to work out what it is, then send a torpedo. A ping lights up the whole sea, but it tells every enemy where you are. Go deep to hide, or shallow to hear and shoot further. Your own engine is loud, so stop to listen. Surface to spot ships by eye and reload faster, if you dare. Some of those sounds are whales.' + (best ? `\nBest score: ${best}` : ''), 'START');
 if (location.hash === '#debug') window.debug = { get g() { return g; }, view, input, keys, start, spawn, step, makeKit, get kit() { return kit; }, get mode() { return mode; }, get gauge() { return gauge; }, seen: () => g.contacts.map(c => !!views.get(c)?.grp.visible) };
