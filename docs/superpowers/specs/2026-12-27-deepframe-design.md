@@ -15,6 +15,9 @@ DeepFrame keeps the engine and changes the loop. You hear before you see, and lo
 - **Friendlies:** whales and civilian ships, three strikes.
 - **Driving** (added at Jon's request during the build): ahead, astern and steering. Speed is loud: it
   drowns out faint sounds and lets enemies notice you from further away, so you stop to listen.
+- **Seeing** (added at Jon's request): an identified vessel stays visible, fainter while you can't hear it.
+- **Surfacing** (added at Jon's request): see ships by eye and reload twice as fast, but every ship in sight
+  spots you and shoots. A second press at 40 m surfaces; diving escapes. No stopping in between.
 
 **Details filled in by Claude (open to change)**
 
