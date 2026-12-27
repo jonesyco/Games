@@ -46,7 +46,9 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 #card h1 { font-size: clamp(32px, 8vw, 58px); letter-spacing: .14em; color: #3fe0c8; text-shadow: 0 0 30px #3fe0c888; }
 #sub { font-size: 15px; line-height: 1.55; margin: 8px auto 16px; max-width: 600px; white-space: pre-line; }
 #guide { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
-#guide div { font-size: 12px; }
+#guide button { font-size: 12px; background: none; border: 1px solid transparent; letter-spacing: 0; padding: 0 0 4px; display: flex; flex-direction: column; align-items: center; }
+#guide button:hover { border-color: currentColor; }
+#hear { font-size: 13px; margin: -8px 0 12px; }
 #guide img { width: 100%; display: block; }
 #guide .h { color: #ff8078; } #guide .f { color: #6fc3ff; }
 #keys { font-size: 13px; line-height: 1.7; margin-bottom: 16px; }
@@ -76,6 +78,7 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
   <h1 id="title">DeepFrame</h1>
   <div id="sub"></div>
   <div id="guide"></div>
+  <div id="hear" role="status"></div>
   <div id="keys"></div>
   <div class="row">
     <button id="play">START</button>
@@ -133,27 +136,27 @@ const REFITS = {
 const HUNT = 1.25, SEARCH = .7, GIVE_UP = 8, BREAK_TIME = 5;
 const FLOOD = 1.5;   // hunters and mimics can be heard flooding a tube this long before each torpedo
 
-// loud: how well it carries. sig: what it sounds like. threat: has to be dealt with before the wave can end.
+// loud: how well it carries. SIGNS, below, holds what each one sounds like. threat: has to be dealt with before the wave can end.
 const TYPES = {
-  patrol:    { name: 'Patrol boat',   hostile: true,  threat: true,  loud: 1,  speed: 40, hp: 1, r: 14, pts: 150,  sig: 'engine' },
-  destroyer: { name: 'Destroyer',     hostile: true,  threat: true,  loud: 1,  speed: 28, hp: 2, r: 30, pts: 600,  sig: 'engine' },
-  mini:      { name: 'Mini sub',      hostile: true,  threat: true,  loud: .7, speed: 50, hp: 1, r: 10, pts: 250,  sig: 'screw' },
-  hunter:    { name: 'Hunter sub',    hostile: true,  threat: true,  loud: .3, speed: 20, hp: 1, r: 17, pts: 500,  sig: 'screw' },
-  mimic:     { name: 'Mimic drone',   hostile: true,  threat: true,  loud: .8, speed: 24, hp: 1, r: 22, pts: 1000, sig: 'song' },
-  torpedo:   { name: 'Torpedo',       hostile: true,  threat: true,  loud: 1,  speed: 56, hp: 1, r: 10, pts: 0,    sig: 'screw' },
-  charge:    { name: 'Depth charge',  hostile: true,  threat: true,  loud: 1,  speed: 14, hp: 1, r: 10, pts: 0,    sig: 'none' },
-  shell:     { name: 'Shell',         hostile: true,  threat: true,  loud: 1,  speed: 0,  hp: 1, r: 10, pts: 0,    sig: 'none' },
-  whale:     { name: 'Whale',         hostile: false, threat: false, loud: .8, speed: 22, hp: 1, r: 22, pts: 0,    sig: 'song' },
-  trawler:   { name: 'Trawler',       hostile: false, threat: false, loud: .9, speed: 18, hp: 1, r: 14, pts: 0,    sig: 'engine' },
-  hospital:  { name: 'Hospital ship', hostile: false, threat: false, loud: 1,  speed: 20, hp: 1, r: 30, pts: 0,    sig: 'engine' },
+  patrol:    { name: 'Patrol boat',   hostile: true,  threat: true,  loud: 1,  speed: 40, hp: 1, r: 14, pts: 150 },
+  destroyer: { name: 'Destroyer',     hostile: true,  threat: true,  loud: 1,  speed: 28, hp: 2, r: 30, pts: 600 },
+  mini:      { name: 'Mini sub',      hostile: true,  threat: true,  loud: .7, speed: 50, hp: 1, r: 10, pts: 250 },
+  hunter:    { name: 'Hunter sub',    hostile: true,  threat: true,  loud: .3, speed: 20, hp: 1, r: 17, pts: 500 },
+  mimic:     { name: 'Mimic drone',   hostile: true,  threat: true,  loud: .8, speed: 24, hp: 1, r: 22, pts: 1000 },
+  torpedo:   { name: 'Torpedo',       hostile: true,  threat: true,  loud: 1,  speed: 56, hp: 1, r: 10, pts: 0 },
+  charge:    { name: 'Depth charge',  hostile: true,  threat: true,  loud: 1,  speed: 14, hp: 1, r: 10, pts: 0 },
+  shell:     { name: 'Shell',         hostile: true,  threat: true,  loud: 1,  speed: 0,  hp: 1, r: 10, pts: 0 },
+  whale:     { name: 'Whale',         hostile: false, threat: false, loud: .8, speed: 22, hp: 1, r: 22, pts: 0 },
+  trawler:   { name: 'Trawler',       hostile: false, threat: false, loud: .9, speed: 18, hp: 1, r: 14, pts: 0 },
+  hospital:  { name: 'Hospital ship', hostile: false, threat: false, loud: 1,  speed: 20, hp: 1, r: 30, pts: 0 },
 };
 const FRIENDS = ['whale', 'trawler', 'hospital'], ORDNANCE = ['torpedo', 'charge', 'shell'];
 const CRUISE = { mini: -80, hunter: -110, mimic: -60, whale: -60 };   // everything else stays on the surface
 
 // What each vessel sounds like. The page turns these into both the sound and the drawn wave, so either can be learned.
 // beats: [when, how strong], each dying away over fade seconds. swell: a steady rise and fall between two strengths.
-// notes: [length, waves per second drawn, bend], sung one after another.
-const SONG = [[1.5, 1.2, .5], [.9, 2.6, -.6], [1.6, 1.7, .2], [2.7, .8, .3], [1.1, 3.1, -.9], [2.2, 1.4, .7], [.7, 2.2, 1.4], [3.1, 1, -.1], [1.8, 2.9, -.4], [2.5, .6, .5], [3.4, 1.9, -.2], [2.5, 2.4, -.3]];
+// notes: [length, pitch, bend, strength], sung one after another.
+const SONG = [[1.5, 1.2, .5, 1], [.9, 2.6, -.6, .35], [1.6, 1.7, .2, .65], [2.7, .8, .3, .95], [1.1, 3.1, -.9, .3], [2.2, 1.4, .7, .8], [.7, 2.2, 1.4, .4], [3.1, 1, -.1, 1], [1.8, 2.9, -.4, .4], [2.5, .6, .5, .7], [3.4, 1.9, -.2, .95], [2.5, 2.4, -.3, .3]];
 const SIGNS = {
   patrol:    { loop: .125, beats: [[0, 1]], fade: .022, ring: 26 },
   destroyer: { loop: 1.1,  beats: [[0, 1], [.22, .85]], fade: .075, ring: 7 },
@@ -176,7 +179,7 @@ function beat(type, t) {
   const S = SIGNS[type], k = ((t % S.loop) + S.loop) % S.loop;
   if (S.beats) return Math.max(...S.beats.map(([at, high]) => high * Math.exp(-((k - at + S.loop) % S.loop) / S.fade)));
   if (S.swell) { const [lo, hi] = S.swell; return lo + (hi - lo) * (.5 - .5 * Math.cos(k / S.loop * TAU)); }
-  const [n, at] = noteAt(S, t); return Math.max(0, Math.sin(at / n[0] * Math.PI)) ** .5;
+  const [n, at] = noteAt(S, t); return n[3] * Math.max(0, Math.sin(at / n[0] * Math.PI)) ** .5;
 }
 // The height of its drawn wave at a moment, from -1 to 1.
 function shape(type, t) {
@@ -184,7 +187,7 @@ function shape(type, t) {
   if (S.beats) return S.beats.reduce((sum, [at, high]) => { const j = (k - at + S.loop) % S.loop; return sum + high * Math.exp(-j / S.fade) * Math.sin(j * S.ring * TAU); }, 0);
   if (S.waves) return S.high * beat(type, t) / S.swell[1] * Math.sin(k / S.loop * S.waves * TAU);
   if (S.swell) return S.high * Math.sin(k / S.loop * TAU);
-  const [n, at] = noteAt(S, t); return .95 * beat(type, t) * Math.sin(TAU * (n[1] * at + n[2] * at * at / 2));
+  const [n, at] = noteAt(S, t); return .95 * beat(type, t) * Math.sin(TAU * (n[1] * at + n[2] * at * at / 2) * .7);
 }
 
 const WAVES = [
@@ -625,17 +628,22 @@ function makeModel(type, color) {
   return grp;
 }
 
-// What each kind of sound looks like: height from -1 to 1 at a moment in time. Shapes differ, so it can be read with the sound off.
-const WAVE = {
-  engine: t => { const k = (t * 3) % 1; return Math.exp(-k * 7) * Math.sin(k * 40); },             // heavy, separate thumps
-  screw: t => .55 * Math.sin(t * 95) * (.65 + .35 * Math.sin(t * 13)),                              // fast, steady ripple
-  song: t => .9 * Math.sin(t * 5 + 2.2 * Math.sin(t * 1.3)),                                        // long, bending curves
-  none: () => 0,
-};
-function drawWave(x, sig, left, mid, w, high, t, color, width = 1.5) {
+// How long a stretch of sound to draw. Songs need longer, so a mimic's repeats show.
+const SPAN = type => SIGNS[type].notes ? 8 : 1.6;
+function drawWave(x, type, left, mid, w, high, t, color, width = 1.5) {
   x.beginPath();
-  for (let i = 0; i <= w; i += 1) { const y = mid - WAVE[sig](t + i / w * 1.6) * high; i ? x.lineTo(left + i, y) : x.moveTo(left, y); }
+  for (let i = 0; i <= w; i += .5) { const y = mid - shape(type, t + i / w * SPAN(type)) * high; i ? x.lineTo(left + i, y) : x.moveTo(left, y); }
   x.strokeStyle = color; x.lineWidth = width; x.stroke();
+}
+// Where each contact is in its own sound. Engines speed up once a ship has noticed you; a mimic never lets on.
+const clocks = new WeakMap();
+function clockOf(c) { let k = clocks.get(c); if (!k) clocks.set(c, k = { t: c.id * 1.7, rate: 1 }); return k; }
+const phase = c => clockOf(c).t;
+function runClocks(dt) {
+  for (const c of g.contacts) {
+    const k = clockOf(c), want = c.alert && c.type !== 'mimic' ? HUNT : 1;
+    k.rate += (want - k.rate) * (1 - Math.exp(-dt * 3)); k.t += dt * k.rate;
+  }
 }
 
 // Recognition chart for the menu: the real models, with the look of their sound underneath.
@@ -650,11 +658,12 @@ function drawGuide() {
     const d = T.r * 3.7 + 12; cam.position.set(0, d * .55, d); cam.lookAt(0, 0, 0);
     renderer.render(s, cam);
     x.fillStyle = '#04141b'; x.fillRect(0, 0, 240, 200); x.drawImage(canvas, 0, 0, 240, 160);
-    drawWave(x, T.sig, 20, 176, 200, 15, .1, css(color), 2);
-    const cell = document.createElement('div'), img = new Image();
+    drawWave(x, type, 20, 176, 200, 15, 0, css(color), 2);
+    const cell = document.createElement('button'), img = new Image();
     img.src = pad.toDataURL(); img.alt = '';
     cell.className = T.hostile ? 'h' : 'f';
     cell.append(img, T.name + (T.hostile ? '' : ' (friendly)'));
+    cell.setAttribute('aria-label', 'Hear ' + T.name); cell.onclick = () => hear(type);
     $('guide').append(cell);
     s.remove(m);
   }
@@ -702,6 +711,38 @@ function makeKit(ctx) {
   room.buffer = buffer(3.5, 2, t => rnd() * (1 - t) ** 4);    // a long, dark echo
   wet.gain.value = .5; room.connect(wet).connect(master);
 
+  // Every vessel's sound, made once from its beat: a hum of a few harmonics, some filtered noise, or a gliding song.
+  // hum: pitch and harmonic strengths. rush: noise between two frequencies, and how much.
+  const VOICE = {
+    patrol:    { hum: [150, 1, .7, .55, .4, .3], rush: [900, 3000, .5] },
+    destroyer: { hum: [48, 1, .9, .8, .5, .35, .2], rush: [60, 420, 1.6] },
+    trawler:   { hum: [82, 1, .5, .6, .2, .3], rush: [500, 1500, .9] },
+    hospital:  { hum: [98, 1, .45, .12] },
+    mini:      { hum: [410, .25], rush: [1400, 3600, 1.4] },
+    hunter:    { rush: [180, 620, 1] },
+    torpedo:   { hum: [900, .3], rush: [2200, 5200, 1.2] },
+  };
+  const began = performance.now(), loops = {};
+  for (const type in SIGNS) {
+    const S = SIGNS[type], V = VOICE[type], RATE = S.notes ? 8000 : 24000, secs = S.notes ? S.loop : S.loop * Math.ceil(2.5 / S.loop), n = Math.round(secs * RATE), seam = V?.rush ? 1200 : 0;
+    const d = new Float32Array(n + seam), whole = f => Math.round(f * secs) / secs;   // whole cycles, so the ends meet
+    let low = 0, high = 0, turn = 0;
+    const [lo, hi, much] = V?.rush || [1, 1, 0], kl = 1 - Math.exp(-TAU * lo / RATE), kh = 1 - Math.exp(-TAU * hi / RATE);
+    for (let i = 0; i < d.length; i++) {
+      const t = i / RATE; let v = 0;
+      if (S.notes) { const [note, at] = noteAt(S, t); turn += TAU * (150 + 130 * (note[1] + note[2] * at)) / RATE; v = Math.sin(turn) + .3 * Math.sin(turn * 2) + .1 * Math.sin(turn * 3); }
+      else {
+        if (V.hum) { const f = whole(V.hum[0]); for (let k = 1; k < V.hum.length; k++) v += V.hum[k] * Math.sin(TAU * f * k * t); }
+        if (much) { const w = rnd(); low += (w - low) * kl; high += (w - high) * kh; v += (high - low) * much * 2; }
+      }
+      d[i] = v * beat(type, t);
+    }
+    for (let i = 0; i < seam; i++) d[i] = d[i] * Math.sqrt(i / seam) + d[n + i] * Math.sqrt(1 - i / seam);
+    let sum = 0; for (let i = 0; i < n; i++) sum += d[i] * d[i];
+    const k = .2 / Math.sqrt(sum / n); loops[type] = ctx.createBuffer(1, n, RATE); loops[type].copyToChannel(d.subarray(0, n).map(v => v * k), 0);
+  }
+  const took = performance.now() - began;
+
   // One layer of a sound: a source, a sweeping filter and an envelope.
   function layer(out, { wave, f = 200, to = f, filter, cut = 8000, cutTo = cut, q = .7, vol = .2, dur = .2, attack = .002, at = 0 }) {
     const t = ctx.currentTime + at, env = ctx.createGain();
@@ -723,6 +764,9 @@ function makeKit(ctx) {
     fish: () => [{ wave: 'sine', f: 120, to: 48, vol: .6, dur: .2 }, { cut: 900, cutTo: 200, vol: .6, dur: .35, attack: .02 }, { filter: 'bandpass', cut: 1100, cutTo: 400, q: .8, vol: .4, dur: .9, at: .2, attack: .03 }, ...bubbles(6, .07, .8, .3)],
     decoy: () => [{ cut: 700, cutTo: 200, vol: .5, dur: .3 }, ...bubbles(26, .08, 1.6)],
     launch: () => [{ wave: 'sine', f: 105, to: 38, vol: .7, dur: .4 }, { cut: 700, cutTo: 100, vol: .8, dur: .7 }],
+    splash: () => [{ filter: 'bandpass', cut: 1500, cutTo: 350, q: .6, vol: .9, dur: .45, attack: .01 }, { wave: 'sine', f: 190, to: 60, vol: .5, dur: .25, at: .05 }, ...bubbles(14, .08, 1, .15)],
+    // Water rushing into a tube, then the outer door.
+    flood: () => [{ filter: 'bandpass', cut: 260, cutTo: 900, q: 1.2, vol: .9, dur: 1.2, attack: .3 }, ...bubbles(34, .1, 1.2), { filter: 'bandpass', cut: 500, q: 7, vol: .8, dur: .12, at: 1.3 }],
     gun: () => [{ filter: 'highpass', cut: 1100, vol: .25, dur: .04 }, { cut: 1300, cutTo: 60, vol: 1, dur: .7 }, { wave: 'sine', f: 105, to: 30, vol: 1, dur: .5 }],
     hit: () => [{ filter: 'bandpass', cut: 900 * j(), q: 6, vol: .5, dur: .12 }],
     kill: () => [{ cut: 1400, cutTo: 50, vol: 1, dur: 1.6 }, { wave: 'sine', f: 90, to: 24, vol: 1, dur: 1.1 }, ...bubbles(16, .06, 2, .5),
@@ -737,7 +781,7 @@ function makeKit(ctx) {
     loaded: () => [{ filter: 'bandpass', cut: 900, q: 4, vol: .5, dur: .05 }, { wave: 'sine', f: 190, to: 90, vol: .25, dur: .07 }, { filter: 'bandpass', cut: 2100, q: 6, vol: .35, dur: .05, at: .1 }],
     clear: () => [294, 370, 440, 587].map((f, i) => ({ wave: 'triangle', f, vol: .12, dur: .6, at: i * .12 })),
   };
-  const LEVEL = { ping: 1.4, sonar: 1.6, fish: 1.6, decoy: 1.3, launch: 1.8, gun: 1.8, hit: 3, kill: 1.6, boom: 1.4, alarm: 1.6, alert: 1.3, id: 1.5, friendly: 1.3, empty: 5, loaded: 3, clear: 1.6 };
+  const LEVEL = { splash: 1.8, flood: 2.2, ping: 1.4, sonar: 1.6, fish: 1.6, decoy: 1.3, launch: 1.8, gun: 1.8, hit: 3, kill: 1.6, boom: 1.4, alarm: 1.6, alert: 1.3, id: 1.5, friendly: 1.3, empty: 5, loaded: 3, clear: 1.6 };
   const DRY = new Set(['alarm', 'id', 'friendly', 'empty', 'loaded']);
   // dist fades, muffles and delays; pan is -1 (left) to 1 (right).
   function play(kind, dist = 0, pan = 0) {
@@ -756,20 +800,20 @@ function makeKit(ctx) {
   const hum = gain(0); osc('sine', 48).connect(hum); hiss().connect(filt('lowpass', 130)).connect(hum); hum.connect(master);
   const motor = gain(0), pitch = osc('sawtooth', 40); pitch.connect(filt('lowpass', 210)).connect(motor); hiss().connect(filt('lowpass', 420)).connect(motor); motor.connect(master);
   const wash = gain(0); hiss().connect(filt('lowpass', 700)).connect(wash); wash.connect(master);   // waves, heard only on the surface
-  function voice() {
-    const out = gain(0), pan = ctx.createStereoPanner(), sigs = { engine: gain(0), screw: gain(0), song: gain(0) };
-    // Engine: a low buzz chopped into thumps. Screw: a rushing noise, beating quickly. Song: a slow, bending tone.
-    const thump = gain(.35), beat = osc('sawtooth', -3), depth = gain(.35); beat.connect(depth).connect(thump.gain);
-    osc('sawtooth', 52).connect(filt('lowpass', 260)).connect(thump).connect(sigs.engine);
-    const swish = gain(.5), fast = osc('sine', 11), much = gain(.45); fast.connect(much).connect(swish.gain);
-    hiss().connect(filt('bandpass', 950, 1.4)).connect(swish).connect(sigs.screw);
-    const tone = osc('sine', 300), bend = osc('sine', .21), wide = gain(110), sway = osc('sine', .13), swell = gain(.35), body = gain(.4);
-    bend.connect(wide).connect(tone.frequency); sway.connect(swell).connect(body.gain); tone.connect(body).connect(sigs.song);
-    for (const k in sigs) sigs[k].connect(out);
-    out.connect(pan).connect(master); out.connect(gain(.4)).connect(room);
-    return { out, pan, sigs, beat, fast };
+  function voice() { const out = gain(0), pan = ctx.createStereoPanner(); out.connect(pan).connect(master); out.connect(gain(.4)).connect(room); return { out, pan, src: null, c: null, idle: 1 }; }
+  // Starts a loop part way through, so what you hear matches what is drawn.
+  function loop(type, out, from = 0) {
+    const src = ctx.createBufferSource(), b = loops[type]; src.buffer = b; src.loop = true; src.connect(out); src.start(0, from % b.duration); return src;
   }
-  return { ctx, play, kinds: Object.keys(SOUNDS), hum, motor, pitch, wash, voices: Array.from({ length: 4 }, voice) };
+  const kit = { ctx, play, loop, loops, took, sampling: null, kinds: Object.keys(SOUNDS), hum, motor, pitch, wash, voices: Array.from({ length: 4 }, voice) };
+  // A few seconds of one vessel, for the menu.
+  let sampler = null;
+  kit.hush = () => { if (!sampler) return; sampler.out.gain.setTargetAtTime(0, ctx.currentTime, .04); sampler.src.stop(ctx.currentTime + .3); sampler = null; kit.sampling = null; };
+  kit.sample = type => {
+    kit.hush(); const out = gain(0), src = loop(type, out), mine = { src, out }; out.connect(master); out.connect(gain(.3)).connect(room); sampler = mine; kit.sampling = type;
+    out.gain.setTargetAtTime(.7, ctx.currentTime, .05); setTimeout(() => { if (sampler === mine) kit.hush(); }, SIGNS[type].notes ? 9000 : 4000);
+  };
+  return kit;
 }
 let muted = store.get('muted') === '1', kit = null;
 function audioReady() {
@@ -781,21 +825,31 @@ function audioReady() {
 const eye = () => [0, g.depth, 0];
 function bearing(pos) { return Math.sin(Math.atan2(pos[0], -pos[2]) - view.yaw) * Math.min(1, flat(pos) / 60); }
 function sound(kind, pos) { if (audioReady()) kit.play(kind, pos ? len(sub(pos, eye())) : 0, pos ? bearing(pos) : 0); }
+function hear(type) {
+  const on = audioReady(); $('hear').textContent = on ? `${TYPES[type].name}: ${SOUNDS_LIKE[type]}` : 'Sound is off.';
+  if (on) kit.sample(type);
+}
+const SOUNDS_LIKE = {
+  patrol: 'a fast, high buzz.', destroyer: 'slow, heavy double thumps.', trawler: 'an uneven chug that skips a beat.', hospital: 'a smooth, low hum.',
+  mini: 'a quick, bright flutter.', hunter: 'a slow, soft swish.', whale: 'a song that keeps wandering.', mimic: 'one short phrase of song, over and over.',
+};
 let alarmT = 0;
 function ambience(dt) {
   const live = mode === 'play' && audioReady();
   if (!kit) return;
   const set = (p, v) => p.setTargetAtTime(v, kit.ctx.currentTime, .1);
   set(kit.hum.gain, live ? .11 : 0); set(kit.wash.gain, live && surfaced(g) ? .12 + .05 * Math.sin(seaT * .8) : 0); set(kit.motor.gain, live ? noise(g) * .3 : 0); set(kit.pitch.frequency, 34 + 34 * noise(g));
-  const loud = !live ? [] : g.contacts.filter(c => c.T.sig !== 'none' && heard(g, c)).sort((a, b) => signal(g, b) - signal(g, a)).slice(0, kit.voices.length);
-  // A voice stays with its contact, so sounds don't jump about.
+  const loud = !live ? [] : g.contacts.filter(c => SIGNS[c.type] && heard(g, c)).sort((a, b) => signal(g, b) - signal(g, a)).slice(0, kit.voices.length);
+  // A voice stays with its contact, so sounds don't jump about. It takes a new one only once it has faded out.
   for (const v of kit.voices) if (!loud.includes(v.c)) v.c = null;
-  for (const c of loud) if (!kit.voices.some(v => v.c === c)) kit.voices.find(v => !v.c).c = c;
+  for (const c of loud) {
+    if (kit.voices.some(v => v.c === c)) continue;
+    const v = kit.voices.find(v => !v.c && v.idle > .5); if (!v) continue;
+    v.src?.stop(); v.c = c; v.idle = 0; v.src = kit.loop(c.type, v.out, phase(c)); v.src.playbackRate.value = clockOf(c).rate;
+  }
   for (const v of kit.voices) {
-    if (!v.c) { set(v.out.gain, 0); continue; }
-    set(v.out.gain, signal(g, v.c) * (v.c === g.focus ? .75 : .3)); set(v.pan.pan, bearing(v.c.pos) * .9);
-    for (const k in v.sigs) set(v.sigs[k].gain, k === v.c.T.sig ? 1 : 0);
-    set(v.beat.frequency, v.c.type === 'destroyer' ? -2 : -3.4); set(v.fast.frequency, v.c.type === 'torpedo' ? 24 : 11);
+    if (!v.c) { set(v.out.gain, 0); v.idle += dt; continue; }
+    set(v.out.gain, signal(g, v.c) * (v.c === g.focus ? .9 : .36)); set(v.pan.pan, bearing(v.c.pos) * .9); set(v.src.playbackRate, clockOf(v.c).rate);
   }
   alarmT -= dt;
   if (live && alarmT <= 0 && g.contacts.some(c => ORDNANCE.includes(c.type) && !c.missed && !c.fooled)) { alarmT = .9; sound('alarm'); }
@@ -850,6 +904,7 @@ document.addEventListener('pointerlockchange', () => { if (wasLocked && !locked(
 
 function release() { keys.clear(); padHeld.clear(); dragId = null; input.fire = input.ping = input.decoy = input.surface = false; if (locked()) document.exitPointerLock(); }
 async function resume() {
+  kit?.hush();
   mode = 'play'; $('menu').classList.add('hide'); $('touch').classList.add('live');
   document.activeElement?.blur();
   // Falls back to dragging if the browser won't capture the mouse.
@@ -857,7 +912,7 @@ async function resume() {
 }
 function menu(title, text, button) {
   release(); $('touch').classList.remove('live');
-  $('title').textContent = title; $('sub').textContent = text; $('play').textContent = button;
+  $('hear').textContent = 'Choose a vessel to hear it.'; $('title').textContent = title; $('sub').textContent = text; $('play').textContent = button;
   $('menu').classList.remove('hide'); labels();
 }
 function pause() { mode = 'paused'; menu('PAUSED', `Wave ${g.wave}, score ${g.score}`, 'RESUME'); }
@@ -881,7 +936,7 @@ function labels() {
 $('play').onclick = () => mode === 'paused' ? resume() : start();
 $('mode').onclick = () => { capture = !capture; store.set('capture', capture ? '1' : '0'); labels(); };
 $('t-pause').onclick = () => { if (mode === 'play') pause(); };
-$('mute').onclick = () => { muted = !muted; store.set('muted', muted ? '1' : '0'); labels(); };
+$('mute').onclick = () => { muted = !muted; if (muted) kit?.hush(); store.set('muted', muted ? '1' : '0'); labels(); };
 
 // ── Messages and events ────────────────────────────────────────
 let msgT = 0, flash = 0, shake = 0;
@@ -897,6 +952,7 @@ function handle(ev) {
     case 'ping': sound('ping'); pulseT = 0; break;
     case 'sonar': sound('sonar', ev.pos); if (ev.found) say('Their sonar found you. Go below 110 to hide from it.', 2.5); break;
     case 'alert': sound('alert', ev.pos); break;
+    case 'flood': sound('flood', ev.pos); say('Tube flooding. Torpedo coming!', 1.8); break;
     case 'surface': sound('decoy'); say('Blowing tanks. Every ship nearby will see you.', 3); break;
     case 'dive': sound('decoy'); say('Dive, dive, dive!', 1.6); break;
     case 'fish': sound('fish'); shake = .004; break;
@@ -905,7 +961,7 @@ function handle(ev) {
     case 'loaded': sound('loaded'); break;
     case 'decoy': sound('decoy'); say('Decoy away.', 1.2); break;
     case 'nodecoy': sound('empty'); say('No decoys left.', 1.4); break;
-    case 'launch': sound(ev.what === 'shell' ? 'gun' : 'launch', ev.pos); say(ev.what === 'shell' ? 'Shell incoming! Dive, or change course.' : ev.what === 'charge' ? 'Depth charge! Change depth, or change course.' : 'Torpedo in the water! Get away from its depth, or drop a decoy.', 2.2); break;
+    case 'launch': sound({ shell: 'gun', charge: 'splash' }[ev.what] || 'launch', ev.pos); say(ev.what === 'shell' ? 'Shell incoming! Dive, or change course.' : ev.what === 'charge' ? 'Depth charge! Change depth, or change course.' : 'Torpedo in the water! Get away from its depth, or drop a decoy.', 2.2); break;
     case 'hit': sound('hit', ev.pos); break;
     case 'kill': sound('kill', ev.pos); boom(ev.pos, ev.size, ev.friendly ? COL.friendly : 0xff9340); if (ev.friendly) { flash = .7; say(`${ev.name} lost. Strike ${g.strikes} of ${MAX_STRIKES}.`, 3.5); } else say(`${ev.name} destroyed.`, 1.6); break;
     case 'impact': sound(ev.hit ? 'impact' : 'boom', ev.pos); boom(ev.pos, ev.hit ? 26 : 16, ev.hit ? 0xff4030 : 0xffa050); shake = ev.hit ? .05 : .015; if (ev.hit) { flash = 1; say('Hull breached!', 2); } break;
@@ -944,7 +1000,7 @@ function sync(dt) {
     seen.add(c);
     const a = sight(c), m = place(c, c.type, colorOf(c), c.pos, c.vel, 1.4, a);
     if (c.type === 'shell' && dt && Math.random() < dt * 30) puff(add(c.pos, norm(c.vel), -7), 0xff8a50, 3, .5);
-    if (c.T.sig === 'song') m.rotateX(-Math.cos(seaT * 1.3 + c.id) * .16);
+    if (SIGNS[c.type]?.notes) m.rotateX(-Math.cos(seaT * 1.3 + c.id) * .16);
     if (dt && a > .1 && c.type !== 'shell' && Math.random() < dt * (c.type === 'torpedo' ? 30 : 8)) puff(add(c.pos, norm(c.vel), -c.T.r), 0x6fc4d0, 3, 1.3, [0, 4, 0]);
   }
   for (const m of g.fish) { seen.add(m); place(m, 'torpedo', COL.green, m.pos, m.vel, .7, 1); if (dt) puff(add(m.pos, norm(m.vel), -5), 0x9dffe8, 3, 1, [0, 3, 0]); }
@@ -1048,6 +1104,8 @@ function drawHud() {
   { const a = up(g.heading - view.yaw); h.save(); h.translate(cx + Math.cos(a) * (R - 22), cy + Math.sin(a) * (R - 22)); h.rotate(a); h.beginPath(); h.moveTo(9, 0); h.lineTo(-7, 7); h.lineTo(-3, 0); h.lineTo(-7, -7); h.closePath(); h.fillStyle = '#ffffffb0'; h.fill(); h.restore(); }   // your bow
 
   for (const c of g.contacts) {
+    // A tube being flooded can always be heard, even from something you can't otherwise hear.
+    if (c.flood > 0) { const a = up(Math.atan2(c.pos[0], -c.pos[2]) - view.yaw); h.beginPath(); h.arc(cx, cy, R + 16, a - .09, a + .09); stroke('#ff5148', 5 + 3 * Math.sin(seaT * 20)); text('FLOODING', cx + Math.cos(a) * (R - 52), cy + Math.sin(a) * (R - 36) + 4, '#ff8078', 'center', 12); }
     if (!sensed(g, c)) continue;
     const loud = signal(g, c), lit = c.lit > 0 || sighted(g, c);
     const a = up(Math.atan2(c.pos[0], -c.pos[2]) - view.yaw), color = css(colorOf(c)), px = cx + Math.cos(a) * R, py = cy + Math.sin(a) * R;
@@ -1060,7 +1118,7 @@ function drawHud() {
     // A smear of sound: louder means brighter, sharper and taller, and its shape is the shape of the sound.
     const wide = (.17 - .1 * Math.min(1, loud * 1.4)) * (lit ? .5 : 1), tall = 6 + 20 * Math.min(1, loud * 1.5);
     h.beginPath();
-    for (let i = 0; i <= 40; i++) { const u = i / 40 * 2 - 1, b = a + u * wide, rr = R + WAVE[c.T.sig](seaT + i * .03 + c.id) * tall * (1 - u * u); h[i ? 'lineTo' : 'moveTo'](cx + Math.cos(b) * rr, cy + Math.sin(b) * rr); }
+    for (let i = 0; i <= 80; i++) { const u = i / 40 - 1, b = a + u * wide, rr = R + shape(c.type, phase(c) + i / 80 * (SIGNS[c.type].notes ? 3 : Math.min(1.2, SIGNS[c.type].loop * 8))) * tall * (1 - u * u); h[i ? 'lineTo' : 'moveTo'](cx + Math.cos(b) * rr, cy + Math.sin(b) * rr); }
     h.globalAlpha = clamp(.45 + loud, 0, 1); stroke(color, c === g.focus ? 3.5 : 2.2); h.globalAlpha = 1;
     if (c.known) text(c.T.name.toUpperCase(), cx + Math.cos(a) * (R + 46), cy + Math.sin(a) * (R + 30) + 4, color, 'center', 11);
     else text('?', cx + Math.cos(a) * (R + 34), cy + Math.sin(a) * (R + 34) + 5, color, 'center', 14);
@@ -1072,7 +1130,7 @@ function drawHud() {
   const f = g.focus, w = small ? 150 : 210, top = cy + R * .5;
   if (f) {
     const color = css(colorOf(f));
-    drawWave(h, f.T.sig, cx - w / 2, top, w, 6 + 16 * Math.min(1, signal(g, f) * 1.5), seaT, color, 2);
+    drawWave(h, f.type, cx - w / 2, top, w, 6 + 16 * Math.min(1, signal(g, f) * 1.5), phase(f), color, 2);
     text(f.known ? f.T.name.toUpperCase() : 'LISTENING', cx, top + 36, color);
     if (!f.known) { h.fillStyle = '#ffffff20'; h.fillRect(cx - w / 2, top + 44, w, 4); h.fillStyle = color; h.fillRect(cx - w / 2, top + 44, w * Math.min(1, f.scan), 4); }
     else text(!f.T.hostile ? 'FRIENDLY, HOLD FIRE' : f === g.seek ? 'IN RANGE' : 'TOO FAR TO LOCK', cx, top + 52, color, 'center', 11);
@@ -1122,6 +1180,7 @@ function frame(dt) {
     input.fire = input.ping = input.decoy = input.surface = false;
     if ((msgT -= dt) <= 0) say('', 1e9);
   }
+  if (mode === 'play') runClocks(dt);
   g.events.splice(0).forEach(handle);
   flash = Math.max(0, flash - dt * 1.3); shake *= Math.exp(-dt * 5);
   if (mode === 'menu') view.yaw = wrap(view.yaw + dt * .04);
