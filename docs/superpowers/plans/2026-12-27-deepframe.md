@@ -47,11 +47,11 @@ Tune only if Task 3's difficulty test fails, and update this table if so.
 - **Driving:** 30 units/s ahead, 12 astern, gaining 8 a second; turns at .2 to .5 rad/s, faster with speed. Flat out halves hearing and adds 200 to the range at which you are noticed. A hostile left 1200 behind resumes its search 900 away. The player stays at the origin and the sea moves.
 - **Hearing:** `signal = loud * (1 - .4k) / (1 + (d / 450)^2)`, heard at .15 or more. Identifying at full signal takes 2.5 s, within 8° of bearing; three times faster while lit.
 - **Ping:** range 1000, lights contacts for 4 s, 6 s cooldown, alerts every hostile in range. Hunters and mimics within 650 answer with a torpedo about 2 s later.
-- **Being noticed:** within `380 - 200k` units. An alerted hostile gives up after 8 s with you below -110 and more than 250 away. Hostiles move at 1.25 times their speed once alerted, .7 while searching.
+- **Being noticed:** within `380 - 170k` units. An alerted hostile gives up after 8 s with you below -110 and more than 250 away. Hostiles move at 1.25 times their speed once alerted, .7 while searching.
 - **Torpedoes:** 4 tubes, start full, 7 s reload, speed 110, damage 1, life 10 s. Lock needs an identified hostile, heard or lit, within 25° and `750 - 300k` units.
 - **Decoys:** start 2, maximum 3, one more per cleared wave, live 10 s, attract torpedoes within 500.
 - **Enemy torpedoes:** follow your depth at only 6 units/s and never turn back, so changing depth early slips them. Hunters and mimics fire every 18 s; hunters circle at 400.
-- **Depth charges:** set to your depth when dropped, blast 30. **Hull:** 5 sections. **Strikes:** 3, costing 500 points each.
+- **Depth charges:** set to your depth when dropped, blast 24. **Hull:** 5 sections. **Strikes:** 3, costing 500 points each.
 
 ---
 

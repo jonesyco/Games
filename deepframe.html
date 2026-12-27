@@ -33,6 +33,12 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 #touch .l { left: 34px; display: grid; grid-template-columns: 74px 74px; } #touch .l button { width: auto; height: 46px; font-size: 12px; } #touch .l .wide { grid-column: span 2; } #touch .r { right: 34px; }
 #touch button { width: 92px; height: 54px; font-size: 13px; touch-action: none; }
 @media (pointer: coarse) { #touch.live { display: block; } #br { bottom: auto; top: 118px; } }
+/* Sideways phones and tablets: two short rows, to leave room for the gauge. */
+@media (pointer: coarse) and (min-width: 600px) {
+  #touch .l { grid-template-columns: repeat(3, 74px); } #touch .l .wide { grid-column: auto; }
+  #t-left { order: 1; } #t-ahead { order: 2; } #t-right { order: 3; } #t-up { order: 4; } #t-astern { order: 5; } #t-down { order: 6; }
+  #touch .r { flex-direction: row; } #touch .r button { width: 78px; height: 46px; font-size: 12px; }
+}
 
 #menu { position: fixed; inset: 0; overflow: auto; display: flex; background: #01070cd8; padding: 20px; }
 #menu.hide { display: none; }
@@ -64,7 +70,7 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 <div class="panel" id="br"><div id="ping-l">PING</div><div id="ping"><i></i></div><div id="tubes"></div><div id="decoys"></div></div>
 <div id="msg" role="status"></div>
 <div id="touch"><div class="l"><button id="t-ahead" class="wide">AHEAD</button><button id="t-left">LEFT</button><button id="t-right">RIGHT</button><button id="t-astern" class="wide">ASTERN</button><button id="t-up">RISE</button><button id="t-down">DIVE</button></div>
-  <div class="r"><button id="t-decoy">DECOY</button><button id="t-ping">PING</button><button id="t-fire">TORPEDO</button></div></div>
+  <div class="r"><button id="t-pause">PAUSE</button><button id="t-decoy">DECOY</button><button id="t-ping">PING</button><button id="t-fire">TORPEDO</button></div></div>
 
 <div id="menu"><div id="card">
   <h1 id="title">DeepFrame</h1>
@@ -103,7 +109,7 @@ const LISTEN = { cone: 8 * DEG, time: 2.5, floor: .15 };
 // Homing torpedoes only leave the tube with a lock. Decoys pull enemy torpedoes off you for good.
 const FISH = { max: 4, reload: 7, speed: 110, damage: 1, life: 10, cone: 25 * DEG };
 const LURE = { max: 3, life: 10, range: 500, speed: 25 };
-const BLAST = 30, HULL = 5, MAX_STRIKES = 3, SONAR = 10;
+const BLAST = 24, HULL = 5, MAX_STRIKES = 3, SONAR = 10;
 const TRACK = 6;   // how fast an enemy torpedo follows you up or down; you manage 14
 const HUNT = 1.25, SEARCH = .7, GIVE_UP = 8, BREAK_TIME = 5;
 
@@ -182,7 +188,7 @@ function solve(p, v, s) {
   for (let i = 0; i < 24; i++) { const at = add(p, v, t), next = len(at) / s; if (Math.abs(next - t) < 1e-3) return at; t = next; if (t > 20) return null; }
   return null;
 }
-const noticeRange = g => 380 - 200 * deepness(g) + MOVE.noise * noise(g);
+const noticeRange = g => 380 - 170 * deepness(g) + MOVE.noise * noise(g);
 
 function spawn(g, type, at) {
   const T = TYPES[type], R = g.rand, friend = FRIENDS.includes(type);
@@ -370,7 +376,7 @@ function step(g, dt, input) {
   // Focus: the sound nearest to where you are facing. Holding still on it identifies it, faster while a ping lights it up.
   let best = LISTEN.cone; g.focus = null;
   for (const c of g.contacts) {
-    if (c.gone || !(c.lit > 0 || heard(g, c))) continue;
+    if (c.gone || ORDNANCE.includes(c.type) || !(c.lit > 0 || heard(g, c))) continue;
     const a = offBearing(g, c, g.yaw);
     if (a < best) { best = a; g.focus = c; }
   }
@@ -722,7 +728,11 @@ for (const k of ['up', 'down', 'ahead', 'astern', 'left', 'right']) {
   $('t-' + k).onpointerup = $('t-' + k).onpointercancel = $('t-' + k).onpointerleave = () => padHeld.delete(k);
 }
 addEventListener('blur', () => { if (mode === 'play') pause(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') pause(); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  if (mode === 'play') pause();
+  kit?.ctx.suspend();   // a hidden page draws no frames, so nothing else would fade the loops out
+});
 document.addEventListener('pointerlockchange', () => { if (wasLocked && !locked() && mode === 'play') pause(); wasLocked = locked(); });
 
 function release() { keys.clear(); padHeld.clear(); dragId = null; input.fire = input.ping = input.decoy = false; if (locked()) document.exitPointerLock(); }
@@ -757,6 +767,7 @@ function labels() {
 }
 $('play').onclick = () => mode === 'paused' ? resume() : start();
 $('mode').onclick = () => { capture = !capture; store.set('capture', capture ? '1' : '0'); labels(); };
+$('t-pause').onclick = () => { if (mode === 'play') pause(); };
 $('mute').onclick = () => { muted = !muted; store.set('muted', muted ? '1' : '0'); labels(); };
 
 // ── Messages and events ────────────────────────────────────────
@@ -764,7 +775,7 @@ let msgT = 0, flash = 0, shake = 0;
 function say(text, secs = 2.5) { $('msg').textContent = text; msgT = secs; }
 function whyNoLock() {
   const f = g.focus;
-  if (!f || ORDNANCE.includes(f.type)) return 'No target. Aim at a sound first.';
+  if (!f) return 'No target. Aim at a sound first.';
   if (!f.known) return 'Not identified yet. Hold your aim on it.';
   return f.T.hostile ? 'Too far away to lock.' : `${f.T.name}. That one is friendly.`;
 }
@@ -779,7 +790,7 @@ function handle(ev) {
     case 'loaded': sound('loaded'); break;
     case 'decoy': sound('decoy'); say('Decoy away.', 1.2); break;
     case 'nodecoy': sound('empty'); say('No decoys left.', 1.4); break;
-    case 'launch': sound('launch', ev.pos); say(ev.what === 'charge' ? 'Depth charge! Change depth, or change course.' : 'Torpedo in the water! Change depth or drop a decoy.', 2.2); break;
+    case 'launch': sound('launch', ev.pos); say(ev.what === 'charge' ? 'Depth charge! Change depth, or change course.' : 'Torpedo in the water! Get away from its depth, or drop a decoy.', 2.2); break;
     case 'hit': sound('hit', ev.pos); break;
     case 'kill': sound('kill', ev.pos); boom(ev.pos, ev.size, ev.friendly ? COL.friendly : 0xff9340); if (ev.friendly) { flash = .7; say(`${ev.name} lost. Strike ${g.strikes} of ${MAX_STRIKES}.`, 3.5); } else say(`${ev.name} destroyed.`, 1.6); break;
     case 'impact': sound(ev.hit ? 'impact' : 'boom', ev.pos); boom(ev.pos, ev.hit ? 26 : 16, ev.hit ? 0xff4030 : 0xffa050); shake = ev.hit ? .05 : .015; if (ev.hit) { flash = 1; say('Hull breached!', 2); } break;
@@ -882,6 +893,7 @@ function text(s, x, y, color, align = 'center', size = 12) {
   h.font = `bold ${size}px Courier New`; h.textAlign = align;
   h.lineWidth = 3; h.strokeStyle = '#01070c'; h.strokeText(s, x, y); h.fillStyle = color; h.fillText(s, x, y);
 }
+let gauge = null;   // where the gauge was drawn, for the debug hook
 function drawHud() {
   h.clearRect(0, 0, W, H);
   // The viewport: a dark steel frame with bolts.
@@ -940,7 +952,7 @@ function drawHud() {
   h.beginPath(); for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { h.moveTo(cx + x * 6, cy + y * 6); h.lineTo(cx + x * 15, cy + y * 15); } stroke(g.seek ? '#ff9d3c' : '#ffffff90', g.seek ? 2.5 : 1);
   if (g.seek) text(g.tubes ? `LOCKED: ${g.seek.T.name.toUpperCase()}` : 'LOCKED, TUBES EMPTY', cx, cy - 28, '#ff9d3c');
   const f = g.focus, w = small ? 150 : 210, top = cy + R * .5;
-  if (f && !ORDNANCE.includes(f.type)) {
+  if (f) {
     const color = css(colorOf(f));
     drawWave(h, f.T.sig, cx - w / 2, top, w, 6 + 16 * Math.min(1, signal(g, f) * 1.5), seaT, color, 2);
     text(f.known ? f.T.name.toUpperCase() : 'LISTENING', cx, top + 36, color);
@@ -950,18 +962,21 @@ function drawHud() {
   if (hunted) text('THEY KNOW WHERE YOU ARE', cx, cy - R * .55, '#ff8078', 'center', small ? 11 : 13);
 
   // Depth gauge
-  const gx = (small ? 34 : 52) + inset, gy = H * (small ? .27 : .34), gh = H * (small ? .27 : .32), at = y => gy + (SHALLOW - y) / (SHALLOW - DEEP) * gh, down = at(g.depth);
+  const gx = (small ? 34 : 52) + inset, low = H < 600, gy = low ? H * .39 : H * (small ? .27 : .34), gh = H * (low ? .21 : small ? .27 : .32), at = y => gy + (SHALLOW - y) / (SHALLOW - DEEP) * gh, down = at(g.depth);
   h.beginPath(); h.moveTo(gx, gy); h.lineTo(gx, gy + gh); for (let y = SHALLOW; y >= DEEP; y -= 20) { h.moveTo(gx, at(y)); h.lineTo(gx + 7, at(y)); } stroke(green + '90', 1);
   h.fillStyle = '#4fb4ff22'; h.fillRect(gx, at(HIDDEN), 14, gy + gh - at(HIDDEN));
   if (!small) text('HIDDEN', gx + 20, gy + gh + 2, '#4fb4ff', 'left', 11);
-  for (const c of g.contacts) if (c.type === 'charge') { h.beginPath(); h.moveTo(gx - 6, at(c.set)); h.lineTo(gx + 16, at(c.set)); stroke('#ff5148', 5); }
+  // Where the danger is: the depth a charge is set to, or a torpedo is running at. Be somewhere else.
+  let marks = 0;
+  for (const c of g.contacts) if (ORDNANCE.includes(c.type) && !c.missed && !c.fooled) { const y = clamp(at(c.set ?? c.pos[1]), gy, gy + gh); marks++; h.beginPath(); h.moveTo(gx - 6, y); h.lineTo(gx + 16, y); stroke('#ff5148', 5); }
   h.beginPath(); h.moveTo(gx + 9, down); h.lineTo(gx + 20, down - 7); h.lineTo(gx + 20, down + 7); h.closePath(); h.fillStyle = '#fff'; h.fill();
   text(`${Math.round(-g.depth)} m`, gx + 26, down + 5, '#fff', 'left', 14); text('DEPTH', gx - 8, gy - 12, green, 'left', 11);
   // Speed, and how much of the sea it is hiding from you.
-  const sy = gy + gh + 34, sw = small ? 70 : 100, n = noise(g), tint = n > .66 ? '#ff8078' : n > .33 ? '#ffb040' : green;
-  text(`SPEED ${Math.round(Math.abs(g.speed))}${g.speed < -.5 ? ' ASTERN' : ''}`, gx - 8, sy, '#fff', 'left', 11);
-  h.fillStyle = '#ffffff18'; h.fillRect(gx - 8, sy + 7, sw, 6); h.fillStyle = tint; h.fillRect(gx - 8, sy + 7, sw * n, 6);
-  text(n > .66 ? 'LOUD' : n > .05 ? 'AUDIBLE' : 'SILENT', gx - 8, sy + 28, tint, 'left', 11);
+  const sx = low ? gx + 90 : gx - 8, sy = low ? gy + 4 : gy + gh + 34, sw = small || low ? 70 : 100, n = noise(g), tint = n > .66 ? '#ff8078' : n > .33 ? '#ffb040' : green;
+  text(`SPEED ${Math.round(Math.abs(g.speed))}${g.speed < -.5 ? ' ASTERN' : ''}`, sx, sy, '#fff', 'left', 11);
+  h.fillStyle = '#ffffff18'; h.fillRect(sx, sy + 7, sw, 6); h.fillStyle = tint; h.fillRect(sx, sy + 7, sw * n, 6);
+  text(n > .66 ? 'LOUD' : n > .05 ? 'AUDIBLE' : 'SILENT', sx, sy + 28, tint, 'left', 11);
+  gauge = { marks, boxes: [[gx - 8, gy - 22, gx + 62, gy + gh + 6], [sx, sy - 10, sx + sw, sy + 32]] };
 }
 function drawPanels() {
   const set = (id, v) => { if ($(id).textContent !== v) $(id).textContent = v; };
@@ -1001,7 +1016,7 @@ function frame(dt) {
   if (g.over && mode === 'play') gameOver();
 }
 menu('DeepFrame', 'You are alone in the dark, and so are they. Aim at a sound and hold still to work out what it is, then send a torpedo. A ping lights up the whole sea, but it tells every enemy where you are. Go deep to hide, or shallow to hear and shoot further. Your own engine is loud, so stop to listen. Some of those sounds are whales.' + (best ? `\nBest score: ${best}` : ''), 'START');
-if (location.hash === '#debug') window.debug = { get g() { return g; }, view, input, keys, start, spawn, step, makeKit, get kit() { return kit; }, get mode() { return mode; } };
+if (location.hash === '#debug') window.debug = { get g() { return g; }, view, input, keys, start, spawn, step, makeKit, get kit() { return kit; }, get mode() { return mode; }, get gauge() { return gauge; } };
 
 let prev = performance.now();
 renderer.setAnimationLoop(() => {

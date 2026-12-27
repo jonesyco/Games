@@ -100,11 +100,11 @@ test('a decoy draws a torpedo away', () => {
   const hull = decoy => { const g = quiet(); D.spawn(g, 'torpedo', [0, -90, -450]); D.step(g, DT, { ...idle, decoy }); run(g, 20); return g.hull; };
   assert.equal(hull(false), 4); assert.equal(hull(true), 5);
 });
-// Lets a patrol boat drop one charge, then reacts half a second later, or not at all.
+// Lets a patrol boat drop one charge, then reacts a second later, or not at all.
 const bombed = (depth, dive) => {
   const g = quiet(depth); D.spawn(g, 'patrol', [0, 0, -300]).alert = true; let since = null;
   for (let t = 0; t < 40; t += DT) {
-    D.step(g, DT, { ...idle, dive: since > .5 ? dive : 0 });
+    D.step(g, DT, { ...idle, dive: since > 1 ? dive : 0 });
     const e = names(g); if (e.includes('launch')) since ??= 0; if (since !== null) since += DT;
     if (e.includes('impact')) return g.hull;
   }
@@ -215,6 +215,15 @@ test('the last hostile always closes in', () => {
     const g = D.newGame(rng(s)); g.rest = 1e9; g.wave = 8; const c = D.spawn(g, type); let near = 1e9;
     run(g, 90, {}, () => (near = Math.min(near, range(g, c))) >= 500); assert(near < 500, type);
   }
+});
+
+test('sitting on the bottom does not stop a wave', () => {
+  for (const type of ENEMIES) { const g = quiet(D.DEEP); D.spawn(g, type); run(g, 240, {}, () => g.hull === 5); assert(g.hull < 5, type); }
+  for (let s = 1; s <= 3; s++) { const g = D.newGame(rng(s)); g.depth = D.DEEP; run(g, 900, {}, () => !g.over); assert(g.over, 'seed ' + s); }
+});
+test('incoming torpedoes and charges do not steal your listening focus', () => {
+  const g = quiet(), c = still(g, 'patrol', [0, 0, -500]); c.pos = [30, 0, -500]; const t = D.spawn(g, 'torpedo', [0, -90, -400]);
+  D.step(g, DT, idle); assert(D.offBearing(g, t, 0) < D.offBearing(g, c, 0)); assert.equal(g.focus, c);
 });
 
 // ── Simulated captains ─────────────────────────────────────────
