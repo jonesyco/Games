@@ -8,14 +8,14 @@ const only = process.argv[2];
 assert(!only || ['rules', 'beginner', 'decent', 'expert', 'always', 'never', 'racing', 'surfaced'].includes(only), 'unknown part: ' + only);
 const html = readFileSync(new URL('./deepframe.html', import.meta.url), 'utf8');
 const core = html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
-const API = 'DEG TYPES FISH LURE PING MOVE SHALLOW DEEP add sub len flat wrap clamp norm newGame spawn step signal heard sensed surfaced offBearing lockFor waveSpec'.split(' ');
+const API = 'DEG TYPES FISH LURE PING MOVE SHALLOW DEEP add sub len flat wrap clamp norm newGame spawn step signal heard sensed surfaced offBearing lockFor waveSpec noise BOAT REFITS fit choose'.split(' ');
 const D = new Function(core + `; return { ${API.map(k => `${k}: typeof ${k} === 'undefined' ? undefined : ${k}`)} };`)();
 const rng = s => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 2 ** 32; };
 const DT = 1 / 60, idle = { yaw: 0, pitch: 0, dive: 0, ping: false, fire: false, decoy: false };
 // A game with no waves, so each test controls what is out there.
 const quiet = (depth = -90) => { const g = D.newGame(rng(1)); g.rest = 1e9; g.wave = 9; g.depth = depth; return g; };
 const range = (g, c) => D.len(D.sub(c.pos, [0, g.depth, 0]));
-const run = (g, secs, input = {}, each) => { for (let t = 0; t < secs; t += DT) { D.step(g, DT, { ...idle, ...input }); if (each?.() === false) break; } };
+const run = (g, secs, input = {}, each) => { for (let t = 0; t < secs; t += DT) { if (g.offer) D.choose(g); D.step(g, DT, { ...idle, ...input }); if (each?.() === false) break; } };
 const names = g => g.events.splice(0).map(e => e.e);
 const test = (name, fn) => { if (only && only !== 'rules') return; fn(); console.log('ok   ' + name); };
 
@@ -259,12 +259,68 @@ test('incoming torpedoes and charges do not steal your listening focus', () => {
   D.step(g, DT, idle); assert(D.offBearing(g, t, 0) < D.offBearing(g, c, 0)); assert.equal(g.focus, c);
 });
 
+// ── Refits ─────────────────────────────────────────────────────
+const refitted = (...ids) => { const g = quiet(); for (const id of ids) D.fit(g, id); return g; };
+const cleared = (g = D.newGame(rng(1))) => { g.offer = null; g.resting = false; g.queue = []; g.contacts = []; D.step(g, DT, idle); return g; };
+test("an unmodified boat has today's figures", () => {
+  const g = D.newGame(rng(1)), want = { ahead: 30, noise: 1, turn: .5, hear: 1, scan: 1, cone: 8 * D.DEG, tubes: 4, reload: 7, fish: 110, reach: 1, hull: 5, dive: 14, answer: 650, light: 4, lures: 3, cool: 6 };
+  assert.deepEqual(g.boat, want); assert.deepEqual(D.BOAT, want); assert.notEqual(g.boat, D.BOAT); assert.deepEqual(g.fitted, []); assert.equal(g.offer, null);
+});
+test('each refit gives what it says and costs what it says', () => {
+  const want = {
+    quiet: { noise: .6, ahead: 24 }, racing: { ahead: 40, noise: 1.3 }, array: { hear: 1.25, turn: .35 }, ear: { scan: 1 / .7, cone: 6 * D.DEG }, tube: { tubes: 5, reload: 8.5 }, loaders: { reload: 5.5, tubes: 3 },
+    hot: { fish: 140, reach: .8 }, seekers: { reach: 1.25, fish: 90 }, hull: { hull: 6, ahead: 25.5 }, tanks: { dive: 18, noise: 1.2 }, soft: { answer: 450, light: 2.5 }, rack: { lures: 5, cool: 9 },
+  };
+  assert.deepEqual(Object.keys(D.REFITS).sort(), Object.keys(want).sort());
+  for (const id in want) {
+    const g = refitted(id), full = { ...D.BOAT, ...want[id] }; assert.deepEqual(g.fitted, [id]);
+    for (const k in full) assert(Math.abs(g.boat[k] - full[k]) < 1e-9, `${id}.${k} is ${g.boat[k]}`);
+    for (const k of ['name', 'gain', 'cost']) assert(D.REFITS[id][k], id + ' ' + k);
+  }
+  assert.equal(refitted('hull').hull, 6); assert.equal(refitted('tube').tubes, 5); assert.equal(refitted('loaders').tubes, 3); assert.equal(refitted('rack').decoys, 4);
+});
+test('refits change play, not just numbers', () => {
+  const idTime = g => { const c = still(g, 'patrol', [0, 0, -300]); let t = 0; while (!c.known && t < 20) { D.step(g, DT, idle); c.vel = [0, 0, 0]; c.pos = [0, 0, -300]; t += DT; } return t; };
+  assert(Math.abs(idTime(refitted('ear')) / idTime(quiet()) - .7) < .02);
+  const loud = g => { const c = still(g, 'whale', [0, -90, -400]); return D.signal(g, c); }; assert(loud(refitted('array')) > loud(quiet()) * 1.2);
+  const noticed = (g, d) => { g.speed = g.boat.ahead; const c = still(g, 'patrol', [d, 0, 0]); D.step(g, DT, { ...idle, throttle: 1 }); return c.alert; };
+  const from = make => { let d = 700; while (d > 0 && !noticed(make(), d)) d -= 5; return d; }; assert(from(() => refitted('quiet')) < from(quiet) - 40); assert(from(() => refitted('racing')) > from(quiet) + 40);
+  let g = refitted('racing'); run(g, 12, { throttle: 1 }); assert(Math.abs(g.speed - 40) < 1e-9);
+  g = refitted('tanks'); run(g, 2, { dive: 1 }); assert(Math.abs(g.depth + 126) < 1);
+  g = refitted('tube'); g.tubes = 0; run(g, 60); assert.equal(g.tubes, 5); g = refitted('loaders'); g.tubes = 0; run(g, 60); assert.equal(g.tubes, 3);
+  g = refitted('rack'); for (let i = 0; i < 4; i++) cleared(g); assert.equal(g.decoys, 5);
+  g = refitted('hull'); g.hull = 5; cleared(g); assert.equal(g.hull, 6);
+  g = refitted('hot'); meet(g, 'patrol', [0, 0, -400]); D.step(g, DT, idle); D.step(g, DT, { ...idle, fire: true }); assert(Math.abs(D.len(g.fish[0].vel) - 140) < 1e-6);
+  g = refitted('soft'); let c = still(g, 'whale', [0, -60, -400]); D.step(g, DT, { ...idle, ping: true }); assert(Math.abs(c.lit - 2.5) < .05);
+  g = refitted('rack'); D.step(g, DT, { ...idle, ping: true }); assert.equal(g.pingCool, 9);
+  const locks = (g, d) => { const c = meet(g, 'patrol', [0, 0, -d]); return D.lockFor(g, 0) === c; };
+  assert(locks(quiet(), 600) && !locks(refitted('hot'), 600)); assert(!locks(quiet(), 700) && locks(refitted('seekers'), 700));
+  const answered = g => { const c = still(g, 'hunter', [0, -90, -620]); D.step(g, DT, { ...idle, ping: true }); run(g, 3.5); return names(g).includes('launch'); };
+  assert(answered(quiet()) && !answered(refitted('soft')));
+});
+test('the loudest boat can still hear', () => {
+  const g = refitted('racing', 'tanks'); g.speed = 40; assert(D.signal(g, still(g, 'patrol', [100, -90, 0])) > 0);
+});
+test('clearing a wave offers three different refits and the sea waits', () => {
+  const g = cleared(); assert.equal(new Set(g.offer).size, 3); assert(g.offer.every(id => id in D.REFITS));
+  still(g, 'patrol', [0, 0, -500]).vel = [0, 0, 40]; const look = () => JSON.stringify([g.clock, g.rest, g.depth, g.contacts[0].pos]), was = look();
+  for (let i = 0; i < 300; i++) D.step(g, DT, { ...idle, dive: 1, fire: true }); assert.equal(look(), was);
+});
+test('choosing fits one, skipping fits none, and a fitted refit is not offered again', () => {
+  const g = cleared(), pick = g.offer[1]; D.choose(g, 1); assert.deepEqual(g.fitted, [pick]); assert.equal(g.offer, null); D.choose(g, 0); assert.equal(g.fitted.length, 1);
+  cleared(g); D.choose(g); assert.equal(g.fitted.length, 1); assert.equal(g.offer, null);
+  while (g.fitted.length < 12) { cleared(g); assert.equal(g.offer.length, Math.min(3, 12 - g.fitted.length)); assert(!g.offer.some(id => g.fitted.includes(id))); D.choose(g, 0); }
+  cleared(g); assert.equal(g.offer, null); const w = g.wave; run(g, 5.5); assert.equal(g.wave, w + 1);
+});
+test('the same seed gives the same offers', () => { assert.deepEqual(cleared(D.newGame(rng(7))).offer, cleared(D.newGame(rng(7))).offer); });
+
 // ── Simulated captains ─────────────────────────────────────────
 // They react late, turn at a set speed, never aim perfectly, and only know about what they can hear or see.
 function play(seed, skill, pinging = 'smart') {
   const R = rng(seed), g = D.newGame(R); let t = 0, yaw = 0, target = null, wait = 0, noise = 0, nT = 0, hush = 0, shots = 0;
   const seen = new Map(), late = c => { if (!seen.has(c)) seen.set(c, t); return t - seen.get(c) > skill.react; };
   while (!g.over && t < 2400 && g.wave <= 20) {
+    if (g.offer) D.choose(g);
     if ((nT -= DT) < 0) { nT = .4; noise = (R() - .5) * skill.noise; }
     const sensed = g.contacts.filter(c => D.sensed(g, c)), arms = c => ['torpedo', 'charge', 'shell'].includes(c.type);
     const prey = sensed.filter(c => !arms(c) && (!c.known || c.T.hostile));

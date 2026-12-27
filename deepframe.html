@@ -113,6 +113,23 @@ const FISH = { max: 4, reload: 7, speed: 110, damage: 1, life: 10, cone: 25 * DE
 const LURE = { max: 3, life: 10, range: 500, speed: 25 };
 const BLAST = 24, HULL = 5, MAX_STRIKES = 3, SONAR = 10;
 const TRACK = 6;   // how fast an enemy torpedo follows you up or down; you manage 14
+// Your boat as launched. Each game has its own copy, which refits change.
+const BOAT = { ahead: MOVE.ahead, noise: 1, turn: MOVE.turn, hear: 1, scan: 1, cone: LISTEN.cone, tubes: FISH.max, reload: FISH.reload, fish: FISH.speed, reach: 1, hull: HULL, dive: DIVE_SPEED, answer: 650, light: PING.light, lures: LURE.max, cool: PING.cool };
+// One is chosen after each wave. Every gain has a price.
+const REFITS = {
+  quiet:   { name: 'Quiet propeller',    gain: '40% less noise when moving',             cost: 'Top speed 20% lower',                   apply: b => { b.noise *= .6; b.ahead *= .8; } },
+  racing:  { name: 'Racing screws',      gain: 'Top speed a third higher',               cost: '30% more noise',                        apply: b => { b.ahead *= 4 / 3; b.noise *= 1.3; } },
+  array:   { name: 'Towed array',        gain: 'Hear 25% better',                        cost: 'Turn 30% slower',                       apply: b => { b.hear *= 1.25; b.turn *= .7; } },
+  ear:     { name: 'Trained ear',        gain: 'Identify sounds 30% faster',             cost: 'Listening beam 25% narrower',           apply: b => { b.scan /= .7; b.cone *= .75; } },
+  tube:    { name: 'Fifth tube',         gain: 'One more torpedo tube',                  cost: 'Reloading takes 20% longer',            apply: (b, g) => { b.tubes++; g.tubes++; b.reload *= 8.5 / 7; } },
+  loaders: { name: 'Fast loaders',       gain: 'Reloading takes 20% less time',          cost: 'One fewer torpedo tube',                apply: (b, g) => { b.reload *= 5.5 / 7; b.tubes--; g.tubes = Math.min(g.tubes, b.tubes); } },
+  hot:     { name: 'Hot torpedoes',      gain: 'Your torpedoes run 27% faster',          cost: 'Lock range 20% shorter',                apply: b => { b.fish *= 14 / 11; b.reach *= .8; } },
+  seekers: { name: 'Long-range seekers', gain: 'Lock range 25% longer',                  cost: 'Your torpedoes run 18% slower',         apply: b => { b.reach *= 1.25; b.fish *= 9 / 11; } },
+  hull:    { name: 'Thick hull',         gain: 'One more hull section',                  cost: 'Top speed 15% lower',                   apply: (b, g) => { b.hull++; g.hull++; b.ahead *= .85; } },
+  tanks:   { name: 'Fast tanks',         gain: 'Dive and rise 29% faster',               cost: '20% more noise when moving',            apply: b => { b.dive *= 18 / 14; b.noise *= 1.2; } },
+  soft:    { name: 'Soft ping',          gain: 'Only nearer enemies fire back at a ping', cost: 'Pinged vessels go dark sooner',         apply: b => { b.answer *= 450 / 650; b.light *= 2.5 / 4; } },
+  rack:    { name: 'Decoy rack',         gain: 'Two decoys now, and room for two more',  cost: 'Ping takes 50% longer to recharge',     apply: (b, g) => { b.lures += 2; g.decoys += 2; b.cool *= 1.5; } },
+};
 const HUNT = 1.25, SEARCH = .7, GIVE_UP = 8, BREAK_TIME = 5;
 
 // loud: how well it carries. sig: what it sounds like. threat: has to be dealt with before the wave can end.
@@ -165,18 +182,32 @@ function waveSpec(n, rand) {
 
 function newGame(rand = Math.random) {
   return {
+    boat: { ...BOAT }, fitted: [], offer: null,
     rand, over: null, wave: 0, clock: 0, rest: 2, resting: true, queue: [], brief: '', score: 0, streak: 0, strikes: 0, waveStrikes: 0,
     depth: -90, surfacing: false, yaw: 0, pitch: 0, heading: 0, speed: 0, travel: [0, 0, 0], hull: HULL, tubes: FISH.max, reload: FISH.reload, decoys: 2, pingCool: 0,
     contacts: [], fish: [], lures: [], events: [], nextId: 1, focus: null, seek: null, stats: { shots: 0, hits: 0, kills: 0 },
   };
 }
 
+function fit(g, id) { g.fitted.push(id); REFITS[id].apply(g.boat, g); }
+// Up to three refits you don't have yet. Nothing moves until choose is called.
+function makeOffer(g) {
+  const left = Object.keys(REFITS).filter(id => !g.fitted.includes(id)), offer = [];
+  while (left.length && offer.length < 3) offer.push(...left.splice(Math.floor(g.rand() * left.length), 1));
+  g.offer = offer.length ? offer : null;
+}
+// Leave out the index to skip.
+function choose(g, index) {
+  const id = g.offer?.[index]; g.offer = null;
+  if (id) fit(g, id);
+}
+
 const here = g => [0, g.depth, 0];
 const deepness = g => Math.max(0, SHALLOW - g.depth) / (SHALLOW - DEEP);   // 0 in the shallows, 1 at the deepest
 const surfaced = g => g.depth > -6;
-const noise = g => Math.abs(g.speed) / MOVE.ahead;                 // 0 stopped, 1 flat out
+const noise = g => Math.abs(g.speed) / MOVE.ahead * g.boat.noise;   // 0 stopped, 1 flat out in the boat as launched
 const way = g => aimDir(g.heading, 0).map(v => v * g.speed);        // your velocity
-const signal = (g, c) => c.T.loud * (1 - .4 * deepness(g)) * (1 - MOVE.deafen * noise(g)) * (surfaced(g) ? SURFACE.deaf : 1) / (1 + (len(sub(c.pos, here(g))) / 450) ** 2);
+const signal = (g, c) => c.T.loud * g.boat.hear * (1 - .4 * deepness(g)) * (1 - Math.min(.9, MOVE.deafen * noise(g))) * (surfaced(g) ? SURFACE.deaf : 1) / (1 + (len(sub(c.pos, here(g))) / 450) ** 2);
 const heard = (g, c) => signal(g, c) >= LISTEN.floor;
 // Ships can be seen from the surface. Submarines and whales can't.
 const sighted = (g, c) => surfaced(g) && !(c.type in CRUISE) && c.type !== 'torpedo' && len(sub(c.pos, here(g))) < SURFACE.see;
@@ -304,7 +335,7 @@ function think(g, c, dt) {
       const r = c.type === 'hunter' ? 400 : 350, pull = (r - wide) / 80;
       head(wide > r + 40 ? level(to) : [out[2] * c.side + out[0] * pull, 0, -out[0] * c.side + out[2] * pull]);
       // A ping tells them exactly where to shoot, from much further out.
-      if (c.timer <= 0 && dist < (c.traced ? 650 : r + 70)) { launch(g, c, 'torpedo'); c.timer = 18; c.traced = false; }
+      if (c.timer <= 0 && dist < (c.traced ? Math.max(g.boat.answer, r + 70) : r + 70)) { launch(g, c, 'torpedo'); c.timer = 18; c.traced = false; }
     } else if (surfaced(g)) {   // nothing to drop charges on: stand off and shoot
       const pull = (SURFACE.stand - wide) / 80;
       head(wide > SURFACE.stand + 40 ? level(to) : [out[2] * c.side + out[0] * pull, 0, -out[0] * c.side + out[2] * pull]);
@@ -341,7 +372,7 @@ function think(g, c, dt) {
 // What a torpedo would chase: the identified enemy nearest to a bearing, if you can hear or see it.
 function lockFor(g, yaw) {
   let pick = null, best = FISH.cone;
-  const reach = 750 - 300 * deepness(g);
+  const reach = (750 - 300 * deepness(g)) * g.boat.reach;
   for (const c of g.contacts) {
     if (c.gone || !c.known || !c.T.hostile || ORDNANCE.includes(c.type) || !sensed(g, c)) continue;
     const a = offBearing(g, c, yaw);
@@ -352,20 +383,20 @@ function lockFor(g, yaw) {
 
 // input: { yaw, pitch, throttle: 1 ahead / -1 astern, rudder: 1 right / -1 left, dive: 1 deeper / -1 shallower, surface, ping, fire, decoy }
 function step(g, dt, input) {
-  if (g.over) return;
+  if (g.over || g.offer) return;
   g.clock += dt; g.yaw = input.yaw; g.pitch = input.pitch;
-  const want = MOVE[input.throttle > 0 ? 'ahead' : 'astern'] * (input.throttle || 0);
+  const want = (input.throttle > 0 ? g.boat.ahead : MOVE.astern) * (input.throttle || 0);
   g.speed += clamp(want - g.speed, -MOVE.accel * dt, MOVE.accel * dt);
-  g.heading = wrap(g.heading + (input.rudder || 0) * MOVE.turn * (.4 + .6 * noise(g)) * dt);
+  g.heading = wrap(g.heading + (input.rudder || 0) * g.boat.turn * (.4 + .6 * Math.abs(g.speed) / g.boat.ahead) * dt);
   const moved = way(g).map(v => v * dt);
   g.travel = add(g.travel, moved);
   for (const k of [...g.contacts, ...g.fish, ...g.lures]) k.pos = sub(k.pos, moved);
   // Rising stops in the shallows. From there it is all the way up or back down: there is no hiding in between.
   if (input.surface && g.depth >= SHALLOW && !g.surfacing) { g.surfacing = true; g.events.push({ e: 'surface' }); }
   if (input.dive > 0 && g.surfacing) { g.surfacing = false; g.events.push({ e: 'dive' }); }
-  if (g.surfacing) g.depth = Math.min(0, g.depth + DIVE_SPEED * dt);
-  else if (g.depth > SHALLOW) g.depth = Math.max(SHALLOW, g.depth - DIVE_SPEED * dt);
-  else g.depth = clamp(g.depth - input.dive * DIVE_SPEED * dt, DEEP, SHALLOW);
+  if (g.surfacing) g.depth = Math.min(0, g.depth + g.boat.dive * dt);
+  else if (g.depth > SHALLOW) g.depth = Math.max(SHALLOW, g.depth - g.boat.dive * dt);
+  else g.depth = clamp(g.depth - input.dive * g.boat.dive * dt, DEEP, SHALLOW);
 
   // Waves
   if (g.resting) {
@@ -377,25 +408,27 @@ function step(g, dt, input) {
   } else {
     while (g.queue.length && g.queue[0].at <= g.clock) spawn(g, g.queue.shift().type);
     if (!g.queue.length && !g.contacts.some(c => c.T.threat)) {
-      const bonus = g.hull * 100, repaired = g.hull < HULL && !g.waveStrikes;
+      const bonus = g.hull * 100, repaired = g.hull < g.boat.hull && !g.waveStrikes;
       if (repaired) g.hull++;
-      g.score += bonus; g.decoys = Math.min(LURE.max, g.decoys + 1);
+      g.score += bonus; g.decoys = Math.min(g.boat.lures, g.decoys + 1);
       g.resting = true; g.rest = BREAK_TIME;
       g.events.push({ e: 'clear', bonus, repaired });
+      makeOffer(g);
+      if (g.offer) return;
     }
   }
 
   g.pingCool = Math.max(0, g.pingCool - dt);
   if (input.ping && !g.pingCool) {
-    g.pingCool = PING.cool; g.events.push({ e: 'ping' });
-    for (const c of g.contacts) if (len(sub(c.pos, here(g))) < PING.range) { c.lit = PING.light + dt; alarm(g, c); c.timer = Math.min(c.timer, 2); c.traced = true; }
+    g.pingCool = g.boat.cool; g.events.push({ e: 'ping' });
+    for (const c of g.contacts) if (len(sub(c.pos, here(g))) < PING.range) { c.lit = g.boat.light + dt; alarm(g, c); c.timer = Math.min(c.timer, 2); c.traced = true; }
   }
 
   for (const c of [...g.contacts]) think(g, c, dt);
   if (g.over) return;
 
   // Focus: the sound nearest to where you are facing. Holding still on it identifies it, faster while a ping lights it up.
-  let best = LISTEN.cone; g.focus = null;
+  let best = g.boat.cone; g.focus = null;
   for (const c of g.contacts) {
     if (c.gone || ORDNANCE.includes(c.type) || !sensed(g, c)) continue;
     const a = offBearing(g, c, g.yaw);
@@ -403,20 +436,20 @@ function step(g, dt, input) {
   }
   const f = g.focus;
   if (f && !f.known) {
-    f.scan += dt / LISTEN.time * (f.lit > 0 || sighted(g, f) ? 3 * Math.max(.3, signal(g, f)) : signal(g, f));
+    f.scan += dt / LISTEN.time * g.boat.scan * (f.lit > 0 || sighted(g, f) ? 3 * Math.max(.3, signal(g, f)) : signal(g, f));
     if (f.scan >= 1) { f.known = true; g.events.push({ e: 'id', friendly: !f.T.hostile, name: f.T.name, pos: f.pos }); }
   }
 
   // Torpedoes and decoys
   g.seek = lockFor(g, g.yaw);
-  if (g.tubes < FISH.max && (g.reload -= dt * (surfaced(g) ? SURFACE.reload : 1)) <= 0) { g.tubes++; g.reload = FISH.reload; g.events.push({ e: 'loaded' }); }
+  if (g.tubes < g.boat.tubes && (g.reload -= dt * (surfaced(g) ? SURFACE.reload : 1)) <= 0) { g.tubes++; g.reload = g.boat.reload; g.events.push({ e: 'loaded' }); }
   if (input.fire) {
     if (!g.tubes) g.events.push({ e: 'empty' });
     else if (!g.seek) g.events.push({ e: 'nolock' });
     else {
       const dir = aimDir(g.yaw, 0);
       g.tubes--; g.stats.shots++; g.events.push({ e: 'fish' });
-      g.fish.push({ pos: add(here(g), dir, 24), vel: dir.map(v => v * FISH.speed), speed: FISH.speed, target: g.seek, life: FISH.life });
+      g.fish.push({ pos: add(here(g), dir, 24), vel: dir.map(v => v * g.boat.fish), speed: g.boat.fish, target: g.seek, life: FISH.life });
     }
   }
   if (input.decoy) {
@@ -967,8 +1000,8 @@ function drawHud() {
   // The listening ring: straight ahead is at the top.
   h.beginPath(); h.arc(cx, cy, R, 0, TAU); stroke(green + '38', 1);
   h.beginPath(); for (let i = 0; i < 24; i++) { const a = up(i * TAU / 24 - view.yaw), n = i % 6 ? 4 : 10; h.moveTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); h.lineTo(cx + Math.cos(a) * (R - n), cy + Math.sin(a) * (R - n)); } stroke(green + '50', 1);
-  h.beginPath(); h.arc(cx, cy, R + 9, up(-LISTEN.cone), up(LISTEN.cone)); stroke(green, 3);
-  for (const s of [-1, 1]) { h.beginPath(); h.moveTo(cx + Math.cos(up(s * LISTEN.cone)) * (R - 14), cy + Math.sin(up(s * LISTEN.cone)) * (R - 14)); h.lineTo(cx + Math.cos(up(s * LISTEN.cone)) * (R + 9), cy + Math.sin(up(s * LISTEN.cone)) * (R + 9)); stroke(green + '90', 1); }
+  h.beginPath(); h.arc(cx, cy, R + 9, up(-g.boat.cone), up(g.boat.cone)); stroke(green, 3);
+  for (const s of [-1, 1]) { h.beginPath(); h.moveTo(cx + Math.cos(up(s * g.boat.cone)) * (R - 14), cy + Math.sin(up(s * g.boat.cone)) * (R - 14)); h.lineTo(cx + Math.cos(up(s * g.boat.cone)) * (R + 9), cy + Math.sin(up(s * g.boat.cone)) * (R + 9)); stroke(green + '90', 1); }
 
   { const a = up(g.heading - view.yaw); h.save(); h.translate(cx + Math.cos(a) * (R - 22), cy + Math.sin(a) * (R - 22)); h.rotate(a); h.beginPath(); h.moveTo(9, 0); h.lineTo(-7, 7); h.lineTo(-3, 0); h.lineTo(-7, -7); h.closePath(); h.fillStyle = '#ffffffb0'; h.fill(); h.restore(); }   // your bow
 
@@ -1018,7 +1051,7 @@ function drawHud() {
   // Speed, and how much of the sea it is hiding from you.
   const sx = low ? gx + 90 : gx - 8, sy = low ? gy + 4 : gy + gh + 34, sw = small || low ? 70 : 100, n = noise(g), tint = n > .66 ? '#ff8078' : n > .33 ? '#ffb040' : green;
   text(`SPEED ${Math.round(Math.abs(g.speed))}${g.speed < -.5 ? ' ASTERN' : ''}`, sx, sy, '#fff', 'left', 11);
-  h.fillStyle = '#ffffff18'; h.fillRect(sx, sy + 7, sw, 6); h.fillStyle = tint; h.fillRect(sx, sy + 7, sw * n, 6);
+  h.fillStyle = '#ffffff18'; h.fillRect(sx, sy + 7, sw, 6); h.fillStyle = tint; h.fillRect(sx, sy + 7, sw * Math.min(1, n), 6);
   text(n > .66 ? 'LOUD' : n > .05 ? 'AUDIBLE' : 'SILENT', sx, sy + 28, tint, 'left', 11);
   gauge = { marks, boxes: [[gx - 8, gy - 22, gx + 62, gy + gh + 6], [sx, sy - 10, sx + sw, sy + 32]] };
 }
@@ -1027,12 +1060,12 @@ function drawPanels() {
   const m = multiplier(g);
   set('score', String(g.score) + (m > 1 ? `  x${m}` : ''));
   set('wave', g.wave ? `WAVE ${g.wave}` : 'STAND BY');
-  set('hull', '■'.repeat(g.hull) + '□'.repeat(HULL - g.hull));
+  set('hull', '■'.repeat(g.hull) + '□'.repeat(g.boat.hull - g.hull));
   set('strikes', `FRIENDLY LOSSES ${g.strikes}/${MAX_STRIKES}`);
-  set('tubes', `TORPEDOES ${'▲'.repeat(g.tubes)}${'△'.repeat(FISH.max - g.tubes)}`);
-  set('decoys', `DECOYS ${'●'.repeat(g.decoys)}${'○'.repeat(LURE.max - g.decoys)}`);
+  set('tubes', `TORPEDOES ${'▲'.repeat(g.tubes)}${'△'.repeat(g.boat.tubes - g.tubes)}`);
+  set('decoys', `DECOYS ${'●'.repeat(g.decoys)}${'○'.repeat(g.boat.lures - g.decoys)}`);
   set('ping-l', g.pingCool ? 'PING RECHARGING' : 'PING READY');
-  $('ping').firstElementChild.style.width = 100 * (1 - g.pingCool / PING.cool) + '%';
+  $('ping').firstElementChild.style.width = 100 * (1 - g.pingCool / g.boat.cool) + '%';
   $('flash').style.opacity = flash;
 }
 
