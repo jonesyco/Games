@@ -13,16 +13,18 @@ DeepFrame keeps the engine and changes the loop. You hear before you see, and lo
 - **Weapons:** a few slow-loading homing torpedoes, plus decoys that pull enemy torpedoes away.
 - **Depth:** deep to hide, shallow to hear and shoot better. Destroyers drop depth charges.
 - **Friendlies:** whales and civilian ships, three strikes.
+- **Driving** (added at Jon's request during the build): ahead, astern and steering. Speed is loud: it
+  drowns out faint sounds and lets enemies notice you from further away, so you stop to listen.
 
 **Details filled in by Claude (open to change)**
 
-- The sub changes depth but does not travel, as in SeaFrame. You dodge depth charges by changing depth.
+- You dodge depth charges by changing depth or course.
 - Hostiles that haven't heard you patrol inward and can still notice you up close. Staying deep loses them again.
 - Quiet hunter subs can barely be heard at range, so sometimes you have to ping.
 - A mimic drone sings like a whale until identified, taking the rogue whale's place.
 - Each sound also has a drawn waveform, so the game works with the sound off.
 
-**Non-goals:** steering around a map, changes to the other games, shared code files, saved games beyond best score.
+**Non-goals:** a map or places to go, changes to the other games, shared code files, saved games beyond best score.
 
 **Anti-goals:** pinging constantly, or never pinging, being the best way to play. Losing to something you had no chance to notice.
 

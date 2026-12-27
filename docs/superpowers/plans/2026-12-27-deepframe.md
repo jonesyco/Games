@@ -44,6 +44,7 @@ Tune only if Task 3's difficulty test fails, and update this table if so.
 | hospital (Hospital ship) | no | 1 | 20 | 1 | 30 | 0 | engine |
 
 - **Depth:** -40 (shallow) to -180 (deep), 14 units/s, start -90. Let `k` run from 0 at shallow to 1 at deep.
+- **Driving:** 30 units/s ahead, 12 astern, gaining 8 a second; turns at .2 to .5 rad/s, faster with speed. Flat out halves hearing and adds 200 to the range at which you are noticed. A hostile left 1200 behind resumes its search 900 away. The player stays at the origin and the sea moves.
 - **Hearing:** `signal = loud * (1 - .4k) / (1 + (d / 450)^2)`, heard at .15 or more. Identifying at full signal takes 2.5 s, within 8° of bearing; three times faster while lit.
 - **Ping:** range 1000, lights contacts for 4 s, 6 s cooldown, alerts every hostile in range. Hunters and mimics within 650 answer with a torpedo about 2 s later.
 - **Being noticed:** within `380 - 200k` units. An alerted hostile gives up after 8 s with you below -110 and more than 250 away. Hostiles move at 1.25 times their speed once alerted, .7 while searching.
@@ -151,7 +152,8 @@ From wave 9, spend a budget of `22 + (n - 8) * 4` at random: patrol 1.5, mini 2,
 | Torpedo | Space, or click when captured | TORPEDO |
 | Ping | right-click or E | PING |
 | Decoy | F | DECOY |
-| Depth | W up, S down | UP, DOWN (held) |
+| Drive | W ahead, S astern, A and D steer (the view turns too) | AHEAD, ASTERN, LEFT, RIGHT (held) |
+| Depth | Q up, Z down | RISE, DIVE (held) |
 | Pause | P | loses focus |
 
 - [ ] **Step 4: Sound.** Reuse `makeKit`. Loops for the loudest four contacts by signature, panned by bearing and louder when aimed at; a hull hum; one-shots for every event. All loops go silent when paused or muted.

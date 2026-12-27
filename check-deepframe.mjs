@@ -1,14 +1,14 @@
 // Tests DeepFrame's rules, then has simulated captains play full games to check the difficulty.
 // Run: node check-deepframe.mjs
-// Or one part, so parts can run side by side: add rules, beginner, decent, expert, always or never.
+// Or one part, so parts can run side by side: add rules, beginner, decent, expert, always, never or racing.
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const only = process.argv[2];
-assert(!only || ['rules', 'beginner', 'decent', 'expert', 'always', 'never'].includes(only), 'unknown part: ' + only);
+assert(!only || ['rules', 'beginner', 'decent', 'expert', 'always', 'never', 'racing'].includes(only), 'unknown part: ' + only);
 const html = readFileSync(new URL('./deepframe.html', import.meta.url), 'utf8');
 const core = html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
-const API = 'DEG TYPES FISH LURE PING SHALLOW DEEP add sub len flat wrap clamp norm newGame spawn step signal heard offBearing lockFor waveSpec'.split(' ');
+const API = 'DEG TYPES FISH LURE PING MOVE SHALLOW DEEP add sub len flat wrap clamp norm newGame spawn step signal heard offBearing lockFor waveSpec'.split(' ');
 const D = new Function(core + `; return { ${API.map(k => `${k}: typeof ${k} === 'undefined' ? undefined : ${k}`)} };`)();
 const rng = s => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 2 ** 32; };
 const DT = 1 / 60, idle = { yaw: 0, pitch: 0, dive: 0, ping: false, fire: false, decoy: false };
@@ -150,6 +150,48 @@ test('a ping draws fire from a hunter, even a distant one', () => {
   assert(first(true) < 4 && first(false) > 10);
 });
 
+// ── Driving ────────────────────────────────────────────────────
+// Everything is measured from your boat, so driving forward brings what is ahead closer.
+const still = (g, type, at) => { const c = D.spawn(g, type, at); c.vel = [0, 0, 0]; return c; };
+test('driving ahead closes on what is in front, and astern backs away', () => {
+  for (const [throttle, sign] of [[1, 1], [-1, -1]]) {
+    const g = quiet(), c = still(g, 'whale', [0, -90, -600]); run(g, 6, { throttle });
+    assert(sign * (600 + c.pos[2]) > 20, String(throttle)); assert(Math.abs(c.pos[0]) < 1e-6);
+  }
+});
+test('the boat builds up speed, holds its limit and coasts to a stop', () => {
+  const g = quiet(); run(g, .5, { throttle: 1 }); assert(g.speed > 0 && g.speed < D.MOVE.ahead);
+  run(g, 10, { throttle: 1 }); assert.equal(g.speed, D.MOVE.ahead); run(g, 10); assert.equal(g.speed, 0);
+  run(g, 10, { throttle: -1 }); assert.equal(g.speed, -D.MOVE.astern);
+});
+test('the rudder changes which way you travel', () => {
+  const g = quiet(); run(g, 3, { rudder: 1 }); assert(g.heading > .3);
+  const c = still(g, 'whale', [400, -90, 0]); g.heading = Math.PI / 2; run(g, 8, { throttle: 1 }); assert(c.pos[0] < 300 && Math.abs(c.pos[2]) < 1);
+});
+test('speed drowns out faint sounds and carries further', () => {
+  const g = quiet(), c = still(g, 'whale', [0, -90, -500]), quietly = D.signal(g, c); g.speed = D.MOVE.ahead; assert(D.signal(g, c) < quietly * .7);
+  const noticed = speed => { const g = quiet(), c = still(g, 'patrol', [0, 0, -380]); g.speed = speed; D.step(g, DT, { ...idle, throttle: Math.sign(speed) }); return c.alert; };
+  assert(!noticed(0) && noticed(D.MOVE.ahead));
+});
+test('driving out from under a depth charge works, but holding a steady course does not', () => {
+  const hull = (before, after) => {
+    const g = quiet(); run(g, 5, { throttle: before }); D.spawn(g, 'patrol', [0, 0, -30]).alert = true; g.contacts[0].timer = 0;
+    run(g, 5, { throttle: before }, () => !names(g).includes('launch')); g.contacts = g.contacts.filter(c => c.type === 'charge');
+    assert.equal(g.contacts.length, 1); run(g, 12, { throttle: after }); return g.hull;
+  };
+  assert.equal(hull(0, 1), 5); assert.equal(hull(1, 0), 5); assert.equal(hull(1, 1), 4); assert.equal(hull(0, 0), 4);
+});
+test('you cannot leave a fight behind for good', () => {
+  for (const type of ENEMIES) {
+    const g = quiet(), c = D.spawn(g, type, [0, 0, 1150]); let far = 0; run(g, 200, { throttle: 1 }, () => { far = Math.max(far, D.flat(c.pos)); });
+    assert(far < 1250, type);
+  }
+});
+test('torpedoes still hit when fired on the move', () => {
+  const g = quiet(); run(g, 5, { throttle: 1 }); meet(g, 'patrol', [250, 0, -400]); const yaw = Math.atan2(250, 400);
+  D.step(g, DT, { ...idle, yaw, throttle: 1 }); D.step(g, DT, { ...idle, yaw, throttle: 1, fire: true }); run(g, 9, { yaw, throttle: 1 }); assert.equal(g.stats.kills, 1);
+});
+
 // ── Waves ──────────────────────────────────────────────────────
 test('waves contain exactly what was designed', () => {
   const want = [{ patrol: 3 }, { patrol: 4, trawler: 1 }, { mini: 3, patrol: 2, whale: 1 }, { hunter: 1, patrol: 3, whale: 1 }, { destroyer: 1, patrol: 2, mini: 2, hospital: 1 },
@@ -199,11 +241,11 @@ function play(seed, skill, pinging = 'smart') {
     // Ping when there is nothing to hear, or when a torpedo arrives from something that can't be heard.
     const ghost = sensed.some(c => c.type === 'torpedo') && !prey.some(c => ['hunter', 'mimic'].includes(c.type));
     hush = g.contacts.length && (!prey.length || ghost) ? hush + DT : 0;
-    const ping = pinging === 'always' || (pinging === 'smart' && hush > 4 + skill.react);
+    const ping = pinging === 'always' || (['smart', 'racing'].includes(pinging) && hush > 4 + skill.react);
     const charge = sensed.find(c => c.type === 'charge' && late(c)), fish = sensed.find(c => c.type === 'torpedo' && !c.fooled && late(c));
     const decoy = !!fish && range(g, fish) < 250 && g.decoys > 0 && !g.lures.length;
     const dive = charge ? (charge.set < -115 ? -1 : 1) : fish ? (fish.dodge ??= g.depth < -110 ? -1 : 1) : Math.abs(g.depth + 90) > 2 ? Math.sign(g.depth + 90) : 0;
-    D.step(g, DT, { yaw, pitch: 0, dive, ping, fire, decoy }); g.events.length = 0; t += DT;
+    D.step(g, DT, { yaw, pitch: 0, dive, ping, fire, decoy, throttle: pinging === 'racing' ? 1 : 0, rudder: pinging === 'racing' ? Math.sin(t * .2) : 0 }); g.events.length = 0; t += DT;
     for (const c of g.contacts) assert(c.pos.every(Number.isFinite) && c.pos[1] <= 0 && c.pos[1] > -230, `${c.type} left the world`);
   }
   return { wave: g.wave, t, stuck: !g.over && g.wave <= 20, over: g.over };
@@ -222,7 +264,8 @@ for (const [name, lo, hi] of [['beginner', 3, 9], ['decent', 5, 16], ['expert', 
   const r = name === 'decent' ? baseline() : crew(name, 'smart'); report(r.mid >= lo && r.mid <= hi && !r.stuck, `${name} captain reaches ${show(r)}`);
 }
 // Neither pinging all the time nor never pinging should beat pinging only when there is nothing to hear.
-for (const extreme of ['always', 'never']) {
+// Nor should driving flat out the whole time.
+for (const extreme of ['always', 'never', 'racing']) {
   if (only && only !== extreme) continue;
-  const r = crew('decent', extreme); report(baseline().mid >= r.mid, `pinging ${extreme} is no better than wave ${baseline().mid}: ${show(r)}`);
+  const r = crew('decent', extreme); report(baseline().mid >= r.mid, `${extreme === 'racing' ? 'never stopping' : 'pinging ' + extreme} is no better than wave ${baseline().mid}: ${show(r)}`);
 }

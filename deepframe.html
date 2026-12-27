@@ -25,12 +25,12 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 #ping { height: 10px; border: 1px solid #3fe0c8; margin: 4px 0 8px; }
 #ping i { display: block; height: 100%; width: 100%; background: #3fe0c8; }
 #tubes { font-size: 14px; color: #ffe680; }
-#msg { position: fixed; top: 13%; left: 0; right: 0; text-align: center; font-size: calc(17px * var(--ui)); letter-spacing: 1px; color: #fff; pointer-events: none; padding: 0 60px; text-shadow: 0 0 6px #000, 0 0 6px #000; }
+#msg { position: fixed; top: 7%; left: 0; right: 0; text-align: center; font-size: calc(17px * var(--ui)); letter-spacing: 1px; color: #fff; pointer-events: none; padding: 0 60px; text-shadow: 0 0 6px #000, 0 0 6px #000; }
 #flash { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(transparent 45%, #ff2030aa); opacity: 0; }
 
 #touch { display: none; }
 #touch div { position: fixed; bottom: 34px; display: flex; flex-direction: column; gap: 8px; }
-#touch .l { left: 34px; } #touch .r { right: 34px; }
+#touch .l { left: 34px; display: grid; grid-template-columns: 74px 74px; } #touch .l button { width: auto; height: 46px; font-size: 12px; } #touch .l .wide { grid-column: span 2; } #touch .r { right: 34px; }
 #touch button { width: 92px; height: 54px; font-size: 13px; touch-action: none; }
 @media (pointer: coarse) { #touch.live { display: block; } #br { bottom: auto; top: 118px; } }
 
@@ -63,7 +63,7 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 <div class="panel" id="tr"><div>HULL</div><div id="hull"></div><div id="strikes"></div></div>
 <div class="panel" id="br"><div id="ping-l">PING</div><div id="ping"><i></i></div><div id="tubes"></div><div id="decoys"></div></div>
 <div id="msg" role="status"></div>
-<div id="touch"><div class="l"><button id="t-up">UP</button><button id="t-down">DOWN</button></div>
+<div id="touch"><div class="l"><button id="t-ahead" class="wide">AHEAD</button><button id="t-left">LEFT</button><button id="t-right">RIGHT</button><button id="t-astern" class="wide">ASTERN</button><button id="t-up">RISE</button><button id="t-down">DIVE</button></div>
   <div class="r"><button id="t-decoy">DECOY</button><button id="t-ping">PING</button><button id="t-fire">TORPEDO</button></div></div>
 
 <div id="menu"><div id="card">
@@ -94,8 +94,10 @@ const angle = (a, b) => Math.acos(clamp(dot(norm(a), norm(b)), -1, 1));
 const aimDir = (yaw, pitch) => [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
 const aimAngles = d => ({ yaw: Math.atan2(d[0], -d[2]), pitch: Math.asin(clamp(norm(d)[1], -1, 1)) });
 
-// You are at [0, g.depth, 0], bow towards -z. The surface is y = 0, and your sub only moves up and down.
+// You are always at [0, g.depth, 0]: when you drive, the sea and everything in it slides past instead. The surface is y = 0.
 const SHALLOW = -40, DEEP = -180, DIVE_SPEED = 14, HIDDEN = -110;
+// Driving. Turning is slower without way on. Noise is what full speed costs you: hearing lost, and extra range at which you are noticed.
+const MOVE = { ahead: 30, astern: 12, accel: 8, turn: .5, deafen: .5, noise: 200 };
 const PING = { range: 1000, light: 4, cool: 6 };
 const LISTEN = { cone: 8 * DEG, time: 2.5, floor: .15 };
 // Homing torpedoes only leave the tube with a lock. Decoys pull enemy torpedoes off you for good.
@@ -155,14 +157,16 @@ function waveSpec(n, rand) {
 function newGame(rand = Math.random) {
   return {
     rand, over: null, wave: 0, clock: 0, rest: 2, resting: true, queue: [], brief: '', score: 0, streak: 0, strikes: 0, waveStrikes: 0,
-    depth: -90, yaw: 0, pitch: 0, hull: HULL, tubes: FISH.max, reload: FISH.reload, decoys: 2, pingCool: 0,
+    depth: -90, yaw: 0, pitch: 0, heading: 0, speed: 0, travel: [0, 0, 0], hull: HULL, tubes: FISH.max, reload: FISH.reload, decoys: 2, pingCool: 0,
     contacts: [], fish: [], lures: [], events: [], nextId: 1, focus: null, seek: null, stats: { shots: 0, hits: 0, kills: 0 },
   };
 }
 
 const here = g => [0, g.depth, 0];
 const deepness = g => (SHALLOW - g.depth) / (SHALLOW - DEEP);   // 0 at the shallowest, 1 at the deepest
-const signal = (g, c) => c.T.loud * (1 - .4 * deepness(g)) / (1 + (len(sub(c.pos, here(g))) / 450) ** 2);
+const noise = g => Math.abs(g.speed) / MOVE.ahead;                 // 0 stopped, 1 flat out
+const way = g => aimDir(g.heading, 0).map(v => v * g.speed);        // your velocity
+const signal = (g, c) => c.T.loud * (1 - .4 * deepness(g)) * (1 - MOVE.deafen * noise(g)) / (1 + (len(sub(c.pos, here(g))) / 450) ** 2);
 const heard = (g, c) => signal(g, c) >= LISTEN.floor;
 // How far a contact's bearing is from where you are facing. Straight above or below has no bearing, so it counts as ahead.
 const offBearing = (g, c, yaw) => flat(c.pos) < 1 ? 0 : Math.abs(wrap(Math.atan2(c.pos[0], -c.pos[2]) - yaw));
@@ -178,7 +182,7 @@ function solve(p, v, s) {
   for (let i = 0; i < 24; i++) { const at = add(p, v, t), next = len(at) / s; if (Math.abs(next - t) < 1e-3) return at; t = next; if (t > 20) return null; }
   return null;
 }
-const noticeRange = g => 380 - 200 * deepness(g);
+const noticeRange = g => 380 - 200 * deepness(g) + MOVE.noise * noise(g);
 
 function spawn(g, type, at) {
   const T = TYPES[type], R = g.rand, friend = FRIENDS.includes(type);
@@ -216,9 +220,10 @@ function alarm(g, c) {
 
 function launch(g, c, type) {
   const s = spawn(g, type, c.pos), to = sub(here(g), c.pos);
-  if (type === 'charge') {   // thrown so it sinks past you at the depth you were at
+  if (type === 'charge') {   // thrown so it sinks to the depth you were at
     const t = Math.max(.1, (c.pos[1] - g.depth) / s.speed);
-    s.set = g.depth; s.vel = [to[0] / t, -s.speed, to[2] / t];
+    const v = way(g);        // aimed at where you will be if you hold your course
+    s.set = g.depth; s.vel = [to[0] / t + v[0], -s.speed, to[2] / t + v[2]];
   } else s.vel = norm(level(to)).map(v => v * s.speed);
   g.events.push({ e: 'launch', what: type, pos: c.pos });
 }
@@ -245,6 +250,12 @@ function damage(g, c, amount) {
   } else { g.streak++; g.stats.kills++; g.score += c.T.pts * multiplier(g); }
 }
 
+// Left far behind: it picks up the search again from somewhere new, so a wave can always end.
+function relocate(g, c) {
+  const b = g.rand() * TAU; c.pos = [Math.sin(b) * 900, c.pos[1], -Math.cos(b) * 900];
+  c.vel = norm(level(c.pos)).map(v => -v * c.speed); c.alert = c.traced = false; c.lost = 0;
+}
+
 function think(g, c, dt) {
   c.age += dt; c.timer -= dt; c.lit = Math.max(0, c.lit - dt);
   const me = here(g), to = sub(me, c.pos), dist = len(to), wide = flat(c.pos), below = c.type in CRUISE;
@@ -254,18 +265,19 @@ function think(g, c, dt) {
   else if (c.type === 'torpedo') {
     c.fooled ??= g.lures.find(l => len(sub(l.pos, c.pos)) < LURE.range) || null;
     // Homes well sideways but follows depth slowly, and never turns back. Once fooled or past you, it runs on until spent.
-    if (!c.fooled && dot(level(to), c.vel) < 0 && wide > 18) c.missed = true;
+    if (!c.fooled && dot(level(to), sub(c.vel, way(g))) < 0 && wide > 18) c.missed = true;
     const goal = c.fooled ? c.fooled.life > 0 && c.fooled.pos : !c.missed && me;
     if (goal) { head(level(sub(goal, c.pos)), c.fooled ? 1.6 : 1); c.pos = add(c.pos, [0, clamp(goal[1] - c.pos[1], -TRACK * dt, TRACK * dt), 0]); }
     if (c.age > 20) c.gone = true;
   } else if (!c.T.hostile) {
-    if (wide > 800 && dot(level(c.pos), c.vel) > 0) c.gone = true;
+    if (wide > 800 && dot(level(c.pos), sub(c.vel, way(g))) > 0) c.gone = true;
   } else {
     if (dist < noticeRange(g)) alarm(g, c);
     else if (c.alert) {
       c.lost = g.depth < HIDDEN && dist > 250 ? c.lost + dt : 0;
       if (c.lost > GIVE_UP) { c.alert = false; c.lost = 0; g.events.push({ e: 'lost', pos: c.pos }); }
     }
+    if (wide > 1200) relocate(g, c);
     const out = norm(level(c.pos));
     if (!c.alert) {   // searching: weave in towards you
       const a = Math.atan2(to[0], -to[2]) + .6 * Math.sin(c.age * .35 + c.id);
@@ -316,10 +328,16 @@ function lockFor(g, yaw) {
   return pick;
 }
 
-// input: { yaw, pitch, dive: 1 deeper / -1 shallower, ping, fire, decoy }
+// input: { yaw, pitch, throttle: 1 ahead / -1 astern, rudder: 1 right / -1 left, dive: 1 deeper / -1 shallower, ping, fire, decoy }
 function step(g, dt, input) {
   if (g.over) return;
   g.clock += dt; g.yaw = input.yaw; g.pitch = input.pitch;
+  const want = MOVE[input.throttle > 0 ? 'ahead' : 'astern'] * (input.throttle || 0);
+  g.speed += clamp(want - g.speed, -MOVE.accel * dt, MOVE.accel * dt);
+  g.heading = wrap(g.heading + (input.rudder || 0) * MOVE.turn * (.4 + .6 * noise(g)) * dt);
+  const moved = way(g).map(v => v * dt);
+  g.travel = add(g.travel, moved);
+  for (const k of [...g.contacts, ...g.fish, ...g.lures]) k.pos = sub(k.pos, moved);
   g.depth = clamp(g.depth - input.dive * DIVE_SPEED * dt, DEEP, SHALLOW);
 
   // Waves
@@ -419,9 +437,11 @@ scene.add(camera);
 
 // ── The water: a rippling surface above, a faint seabed below, and drifting specks ──
 let seaT = 0;
-const seaUniforms = { t: { value: 0 } };
+const STEP = 24, nets = [];
+// off is how far the grid has been moved along in whole squares, so the waves stay put while the grid follows you.
+const seaUniforms = { t: { value: 0 }, off: { value: new THREE.Vector2() } };
 {
-  const N = 90, STEP = 24, p = [], lines = [];
+  const N = 90, p = [], lines = [];
   for (let i = 0; i <= N; i++) for (let k = 0; k <= N; k++) {
     const a = i * (N + 1) + k; p.push((k - N / 2) * STEP, 0, (i - N / 2) * STEP);
     if (k < N) lines.push(a, a + 1);
@@ -430,22 +450,22 @@ const seaUniforms = { t: { value: 0 } };
   const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); geo.setIndex(lines);
   const net = (color, y, bright, move) => {
     const m = new THREE.LineSegments(geo, new THREE.ShaderMaterial({
-      uniforms: { t: seaUniforms.t, color: { value: new THREE.Color(color) } }, transparent: true, depthWrite: false,
-      vertexShader: `uniform float t; varying float d; varying float up;
-        void main() { vec3 p = position;
+      uniforms: { ...seaUniforms, color: { value: new THREE.Color(color) } }, transparent: true, depthWrite: false,
+      vertexShader: `uniform float t; uniform vec2 off; varying float d; varying float up;
+        void main() { vec3 p = position; p.xz += off;
           p.y = ${move ? '2. * sin(p.x * .03 + t * .8) + 1.6 * sin(p.z * .04 - t * .9)' : '14. * sin(p.x * .013 + 1.) * sin(p.z * .017) + 5. * sin(p.x * .05 + p.z * .03)'};
-          up = p.y; vec4 q = modelViewMatrix * vec4(p, 1.); d = length(q.xyz); gl_Position = projectionMatrix * q; }`,
+          up = p.y; p.xz -= off; vec4 q = modelViewMatrix * vec4(p, 1.); d = length(q.xyz); gl_Position = projectionMatrix * q; }`,
       fragmentShader: `uniform vec3 color; varying float d; varying float up; void main() { gl_FragColor = vec4(color, (${bright} + up * ${move ? '.05' : '.004'}) * exp(-d / 190.));
         #include <colorspace_fragment>
       }`,
     }));
-    m.position.y = y; m.frustumCulled = false; scene.add(m);
+    m.position.y = y; m.frustumCulled = false; scene.add(m); nets.push(m);
   };
   net(0x3fb9d8, 0, '.42', true); net(0x1f6f70, FLOOR, '.5', false);
 }
 const SNOW = 700, BOX = 160, snow = new Float32Array(SNOW * 3).map(() => (Math.random() - .5) * BOX);
 const snowGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(snow, 3));
-const flakes = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0x5fa9ac, size: .5, transparent: true, opacity: .5, depthWrite: false }));
+const flakes = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0x7fc9cc, size: .7, transparent: true, opacity: .55, depthWrite: false }));
 flakes.frustumCulled = false; scene.add(flakes);
 
 // The ping: a sphere of light that races outwards.
@@ -544,6 +564,7 @@ function puff(pos, color, speed, life, vel = [0, 0, 0]) {
   const d = norm([Math.random() - .5, Math.random() - .5, Math.random() - .5]), s = speed * (.3 + Math.random() * .7);
   Object.assign(p, { pos: [...pos], vel: add(vel, d, s), life, max: life, c });
 }
+flakes.material.map = glowTex;   // soft specks, not squares
 const flashes = [];
 function boom(pos, size, color) {
   for (let i = 0; i < 8 + size * .6; i++) puff(pos, i % 3 ? color : 0xffffff, size * 3.4, .7 + Math.random() * .9);
@@ -615,6 +636,7 @@ function makeKit(ctx) {
   const hiss = () => { const s = ctx.createBufferSource(); s.buffer = noise; s.loop = true; s.start(); return s; };
   const filt = (type, f, q = .7) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
   const hum = gain(0); osc('sine', 48).connect(hum); hiss().connect(filt('lowpass', 130)).connect(hum); hum.connect(master);
+  const motor = gain(0), pitch = osc('sawtooth', 40); pitch.connect(filt('lowpass', 210)).connect(motor); hiss().connect(filt('lowpass', 420)).connect(motor); motor.connect(master);
   function voice() {
     const out = gain(0), pan = ctx.createStereoPanner(), sigs = { engine: gain(0), screw: gain(0), song: gain(0) };
     // Engine: a low buzz chopped into thumps. Screw: a rushing noise, beating quickly. Song: a slow, bending tone.
@@ -628,7 +650,7 @@ function makeKit(ctx) {
     out.connect(pan).connect(master); out.connect(gain(.4)).connect(room);
     return { out, pan, sigs, beat, fast };
   }
-  return { ctx, play, kinds: Object.keys(SOUNDS), hum, voices: Array.from({ length: 4 }, voice) };
+  return { ctx, play, kinds: Object.keys(SOUNDS), hum, motor, pitch, voices: Array.from({ length: 4 }, voice) };
 }
 let muted = store.get('muted') === '1', kit = null;
 function audioReady() {
@@ -645,7 +667,7 @@ function ambience(dt) {
   const live = mode === 'play' && audioReady();
   if (!kit) return;
   const set = (p, v) => p.setTargetAtTime(v, kit.ctx.currentTime, .1);
-  set(kit.hum.gain, live ? .11 : 0);
+  set(kit.hum.gain, live ? .11 : 0); set(kit.motor.gain, live ? noise(g) * .3 : 0); set(kit.pitch.frequency, 34 + 34 * noise(g));
   const loud = !live ? [] : g.contacts.filter(c => c.T.sig !== 'none' && heard(g, c)).sort((a, b) => signal(g, b) - signal(g, a)).slice(0, kit.voices.length);
   // A voice stays with its contact, so sounds don't jump about.
   for (const v of kit.voices) if (!loud.includes(v.c)) v.c = null;
@@ -662,8 +684,8 @@ function ambience(dt) {
 
 // ── Input ──────────────────────────────────────────────────────
 const PITCH = 70 * DEG, CENTRE = 4 * DEG;
-const view = { yaw: 0, pitch: CENTRE }, input = { yaw: 0, pitch: 0, dive: 0, ping: false, fire: false, decoy: false };
-const keys = new Set(), diveHeld = new Set();
+const view = { yaw: 0, pitch: CENTRE }, input = { yaw: 0, pitch: 0, throttle: 0, rudder: 0, dive: 0, ping: false, fire: false, decoy: false };
+const keys = new Set(), padHeld = new Set();
 let mode = 'menu', capture = store.get('capture') === '1', dragId = null, wasLocked = false;
 let g = newGame(), best = +(store.get('best') || 0);
 const locked = () => document.pointerLockElement === canvas;
@@ -695,15 +717,15 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 for (const k of ['fire', 'ping', 'decoy']) $('t-' + k).onpointerdown = e => { e.preventDefault(); input[k] = true; };
-for (const k of ['up', 'down']) {
-  $('t-' + k).onpointerdown = e => { e.preventDefault(); diveHeld.add(k); };
-  $('t-' + k).onpointerup = $('t-' + k).onpointercancel = $('t-' + k).onpointerleave = () => diveHeld.delete(k);
+for (const k of ['up', 'down', 'ahead', 'astern', 'left', 'right']) {
+  $('t-' + k).onpointerdown = e => { e.preventDefault(); padHeld.add(k); };
+  $('t-' + k).onpointerup = $('t-' + k).onpointercancel = $('t-' + k).onpointerleave = () => padHeld.delete(k);
 }
 addEventListener('blur', () => { if (mode === 'play') pause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') pause(); });
 document.addEventListener('pointerlockchange', () => { if (wasLocked && !locked() && mode === 'play') pause(); wasLocked = locked(); });
 
-function release() { keys.clear(); diveHeld.clear(); dragId = null; input.fire = input.ping = input.decoy = false; if (locked()) document.exitPointerLock(); }
+function release() { keys.clear(); padHeld.clear(); dragId = null; input.fire = input.ping = input.decoy = false; if (locked()) document.exitPointerLock(); }
 async function resume() {
   mode = 'play'; $('menu').classList.add('hide'); $('touch').classList.add('live');
   document.activeElement?.blur();
@@ -717,7 +739,7 @@ function menu(title, text, button) {
 }
 function pause() { mode = 'paused'; menu('PAUSED', `Wave ${g.wave}, score ${g.score}`, 'RESUME'); }
 function start() {
-  g = newGame(); view.yaw = 0; view.pitch = CENTRE; pulseT = 9;
+  g = newGame(); travelled = [0, 0, 0]; view.yaw = 0; view.pitch = CENTRE; pulseT = 9;
   views.forEach(drop); views.clear(); say('', 0);
   resume();
 }
@@ -726,12 +748,12 @@ function labels() {
   $('mute').textContent = muted ? 'Sound: off' : 'Sound: on';
   if (matchMedia('(pointer: coarse)').matches) {
     $('mode').style.display = 'none';
-    $('keys').innerHTML = '<b>Drag</b> to aim. Use the on-screen buttons for torpedoes, pings, decoys and depth.';
+    $('keys').innerHTML = '<b>Drag</b> to aim. Use the on-screen buttons to steer, change depth, ping and fire.';
     return;
   }
   $('mode').style.display = '';
   $('keys').innerHTML = (capture ? '<b>Move the mouse</b> to aim, <b>click or Space</b> to fire a torpedo' : '<b>Drag</b> (or arrow keys) to aim, <b>Space</b> to fire a torpedo')
-    + '<br><b>Right-click or E</b> to ping, <b>F</b> to drop a decoy<br><b>W / S</b> to rise and dive, <b>P</b> to pause';
+    + '<br><b>W / S</b> ahead and astern, <b>A / D</b> to steer, <b>Q / Z</b> to rise and dive<br><b>Right-click or E</b> to ping, <b>F</b> to drop a decoy, <b>P</b> to pause';
 }
 $('play').onclick = () => mode === 'paused' ? resume() : start();
 $('mode').onclick = () => { capture = !capture; store.set('capture', capture ? '1' : '0'); labels(); };
@@ -757,7 +779,7 @@ function handle(ev) {
     case 'loaded': sound('loaded'); break;
     case 'decoy': sound('decoy'); say('Decoy away.', 1.2); break;
     case 'nodecoy': sound('empty'); say('No decoys left.', 1.4); break;
-    case 'launch': sound('launch', ev.pos); say(ev.what === 'charge' ? 'Depth charge! Change depth.' : 'Torpedo in the water! Change depth or drop a decoy.', 2.2); break;
+    case 'launch': sound('launch', ev.pos); say(ev.what === 'charge' ? 'Depth charge! Change depth, or change course.' : 'Torpedo in the water! Change depth or drop a decoy.', 2.2); break;
     case 'hit': sound('hit', ev.pos); break;
     case 'kill': sound('kill', ev.pos); boom(ev.pos, ev.size, ev.friendly ? COL.friendly : 0xff9340); if (ev.friendly) { flash = .7; say(`${ev.name} lost. Strike ${g.strikes} of ${MAX_STRIKES}.`, 3.5); } else say(`${ev.name} destroyed.`, 1.6); break;
     case 'impact': sound(ev.hit ? 'impact' : 'boom', ev.pos); boom(ev.pos, ev.hit ? 26 : 16, ev.hit ? 0xff4030 : 0xffa050); shake = ev.hit ? .05 : .015; if (ev.hit) { flash = 1; say('Hull breached!', 2); } break;
@@ -786,6 +808,7 @@ function place(key, type, color, pos, vel, size, alpha) {
   v.grp.position.set(...pos); v.grp.lookAt(...add(pos, vel));
   return v.grp;
 }
+let travelled = [0, 0, 0];
 function sync(dt) {
   seaT += dt; seaUniforms.t.value = seaT;
   const seen = new Set();
@@ -799,9 +822,15 @@ function sync(dt) {
   if (dt) for (const l of g.lures) for (let i = 0; i < 2; i++) puff(l.pos, i ? 0xffffff : 0xffe680, 14, .9, [0, 8, 0]);
   for (const [k, v] of views) if (!seen.has(k)) { drop(v); views.delete(k); }
 
+  // Everything that isn't part of the rules has to slide past too.
+  const moved = sub(g.travel, travelled); travelled = g.travel;
+  seaUniforms.off.value.set(Math.round(g.travel[0] / STEP) * STEP, Math.round(g.travel[2] / STEP) * STEP);
+  for (const n of nets) { n.position.x = seaUniforms.off.value.x - g.travel[0]; n.position.z = seaUniforms.off.value.y - g.travel[2]; }
+  for (const f of flashes) { f.s.position.x -= moved[0]; f.s.position.z -= moved[2]; }
+  for (const p of parts3) if (p.life > 0) p.pos = sub(p.pos, moved);
   // Specks drift past and wrap round, so there is always water moving when you change depth.
   for (let i = 0; i < snow.length; i += 3) {
-    snow[i] += dt * .8;
+    snow[i] += dt * .8 - moved[0]; snow[i + 2] -= moved[2];
     for (let a = 0; a < 3; a++) { const mid = a === 1 ? g.depth : 0; snow[i + a] = mid + ((snow[i + a] - mid + BOX * 1.5) % BOX + BOX) % BOX - BOX / 2; }
   }
   snowGeo.attributes.position.needsUpdate = true;
@@ -886,6 +915,8 @@ function drawHud() {
   h.beginPath(); h.arc(cx, cy, R + 9, up(-LISTEN.cone), up(LISTEN.cone)); stroke(green, 3);
   for (const s of [-1, 1]) { h.beginPath(); h.moveTo(cx + Math.cos(up(s * LISTEN.cone)) * (R - 14), cy + Math.sin(up(s * LISTEN.cone)) * (R - 14)); h.lineTo(cx + Math.cos(up(s * LISTEN.cone)) * (R + 9), cy + Math.sin(up(s * LISTEN.cone)) * (R + 9)); stroke(green + '90', 1); }
 
+  { const a = up(g.heading - view.yaw); h.save(); h.translate(cx + Math.cos(a) * (R - 22), cy + Math.sin(a) * (R - 22)); h.rotate(a); h.beginPath(); h.moveTo(9, 0); h.lineTo(-7, 7); h.lineTo(-3, 0); h.lineTo(-7, -7); h.closePath(); h.fillStyle = '#ffffffb0'; h.fill(); h.restore(); }   // your bow
+
   for (const c of g.contacts) {
     const loud = signal(g, c), lit = c.lit > 0;
     if (!lit && loud < LISTEN.floor) continue;
@@ -919,13 +950,18 @@ function drawHud() {
   if (hunted) text('THEY KNOW WHERE YOU ARE', cx, cy - R * .55, '#ff8078', 'center', small ? 11 : 13);
 
   // Depth gauge
-  const gx = (small ? 34 : 52) + inset, gy = H * .34, gh = H * .32, at = y => gy + (SHALLOW - y) / (SHALLOW - DEEP) * gh, down = at(g.depth);
+  const gx = (small ? 34 : 52) + inset, gy = H * (small ? .27 : .34), gh = H * (small ? .27 : .32), at = y => gy + (SHALLOW - y) / (SHALLOW - DEEP) * gh, down = at(g.depth);
   h.beginPath(); h.moveTo(gx, gy); h.lineTo(gx, gy + gh); for (let y = SHALLOW; y >= DEEP; y -= 20) { h.moveTo(gx, at(y)); h.lineTo(gx + 7, at(y)); } stroke(green + '90', 1);
   h.fillStyle = '#4fb4ff22'; h.fillRect(gx, at(HIDDEN), 14, gy + gh - at(HIDDEN));
   if (!small) text('HIDDEN', gx + 20, gy + gh + 2, '#4fb4ff', 'left', 11);
   for (const c of g.contacts) if (c.type === 'charge') { h.beginPath(); h.moveTo(gx - 6, at(c.set)); h.lineTo(gx + 16, at(c.set)); stroke('#ff5148', 5); }
   h.beginPath(); h.moveTo(gx + 9, down); h.lineTo(gx + 20, down - 7); h.lineTo(gx + 20, down + 7); h.closePath(); h.fillStyle = '#fff'; h.fill();
   text(`${Math.round(-g.depth)} m`, gx + 26, down + 5, '#fff', 'left', 14); text('DEPTH', gx - 8, gy - 12, green, 'left', 11);
+  // Speed, and how much of the sea it is hiding from you.
+  const sy = gy + gh + 34, sw = small ? 70 : 100, n = noise(g), tint = n > .66 ? '#ff8078' : n > .33 ? '#ffb040' : green;
+  text(`SPEED ${Math.round(Math.abs(g.speed))}${g.speed < -.5 ? ' ASTERN' : ''}`, gx - 8, sy, '#fff', 'left', 11);
+  h.fillStyle = '#ffffff18'; h.fillRect(gx - 8, sy + 7, sw, 6); h.fillStyle = tint; h.fillRect(gx - 8, sy + 7, sw * n, 6);
+  text(n > .66 ? 'LOUD' : n > .05 ? 'AUDIBLE' : 'SILENT', gx - 8, sy + 28, tint, 'left', 11);
 }
 function drawPanels() {
   const set = (id, v) => { if ($(id).textContent !== v) $(id).textContent = v; };
@@ -944,10 +980,12 @@ function drawPanels() {
 // ── Main loop ──────────────────────────────────────────────────
 function frame(dt) {
   if (mode === 'play') {
-    const has = (...k) => k.some(x => keys.has(x) || diveHeld.has(x)) ? 1 : 0;
-    turnView((has('arrowright', 'd') - has('arrowleft', 'a')) * dt, (has('arrowdown') - has('arrowup')) * dt, 1.5);
-    input.yaw = view.yaw; input.pitch = view.pitch; input.dive = has('s', 'down') - has('w', 'up');
-    step(g, dt, input); input.fire = input.ping = input.decoy = false;
+    const has = (...k) => k.some(x => keys.has(x) || padHeld.has(x)) ? 1 : 0;
+    turnView((has('arrowright') - has('arrowleft')) * dt, (has('arrowdown') - has('arrowup')) * dt, 1.5);
+    input.yaw = view.yaw; input.pitch = view.pitch; input.dive = has('z', 'down') - has('q', 'up');
+    input.throttle = has('w', 'ahead') - has('s', 'astern'); input.rudder = has('d', 'right') - has('a', 'left');
+    const was = g.heading; step(g, dt, input); view.yaw = wrap(view.yaw + g.heading - was);   // you turn with the boat
+    input.fire = input.ping = input.decoy = false;
     if ((msgT -= dt) <= 0) say('', 1e9);
   }
   g.events.splice(0).forEach(handle);
@@ -962,7 +1000,7 @@ function frame(dt) {
   renderer.render(scene, camera);
   if (g.over && mode === 'play') gameOver();
 }
-menu('DeepFrame', 'You are alone in the dark, and so are they. Aim at a sound and hold still to work out what it is, then send a torpedo. A ping lights up the whole sea, but it tells every enemy where you are. Go deep to hide, or shallow to hear and shoot further. Some of those sounds are whales.' + (best ? `\nBest score: ${best}` : ''), 'START');
+menu('DeepFrame', 'You are alone in the dark, and so are they. Aim at a sound and hold still to work out what it is, then send a torpedo. A ping lights up the whole sea, but it tells every enemy where you are. Go deep to hide, or shallow to hear and shoot further. Your own engine is loud, so stop to listen. Some of those sounds are whales.' + (best ? `\nBest score: ${best}` : ''), 'START');
 if (location.hash === '#debug') window.debug = { get g() { return g; }, view, input, keys, start, spawn, step, makeKit, get kit() { return kit; }, get mode() { return mode; } };
 
 let prev = performance.now();
