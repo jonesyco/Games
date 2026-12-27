@@ -59,7 +59,7 @@ with 1, 2 or 3, a click or a tap, or skip. Then the usual 5-second break runs an
 | Long-range seekers | lock range up 25% | torpedo speed 110 to 90 |
 | Thick hull | one more hull section, fitted intact | top speed down 15% |
 | Fast tanks | dive and rise at 18, not 14 | 20% more noise |
-| Soft ping | enemies answer a ping from 450, not 650 | contacts stay lit 2.5 s, not 4 |
+| Soft ping | enemies answer a ping from 450, not 650 | contacts stay lit 3 s, not 4 |
 | Decoy rack | carry 5 decoys, not 3, with 2 more now | ping recharge 6 to 9 s |
 
 - Each refit can be fitted once per game. Effects on the same thing multiply. A cost shown as "7 to 8.5" is that ratio.

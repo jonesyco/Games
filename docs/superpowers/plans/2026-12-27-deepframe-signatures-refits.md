@@ -50,7 +50,7 @@
 | `seekers` | reach × 1.25, fish × 9/11 |
 | `hull` | hull + 1 and `g.hull` + 1, ahead × .85 |
 | `tanks` | dive × 18/14, noise × 1.2 |
-| `soft` | answer × 450/650, light × 2.5/4 |
+| `soft` | answer × 450/650, light × 3/4 |
 | `rack` | lures + 2 and `g.decoys` + 2, cool × 1.5 |
 
 `noise(g)` becomes `|speed| / 30 * boat.noise`. Steering uses the plain speed fraction `|speed| / boat.ahead`, not noise. Hearing lost to noise is capped at 90%. A traced hunter or mimic fires from `max(boat.answer, its normal firing range)`.
@@ -58,7 +58,7 @@
 - [ ] **Step 1: Write failing tests**
   - `an unmodified boat has today's figures`: `assert.deepEqual(D.newGame(rng(1)).boat, D.BOAT)`, plus the literal values above.
   - `each refit gives what it says and costs what it says`: for each id, compare `g.boat` with the table to 1e-9.
-  - `refits change play, not just numbers`: `array` raises `signal`; `ear` identifies in 70% of the time; `quiet` flat out is noticed from closer than an unmodified boat; `racing` reaches speed 40; `tanks` covers 36 m in 2 s; `tube` refills to 5; `loaders` refills to 3; `rack` holds 5; `hot` torpedoes travel at 140; a `soft` ping leaves contacts lit 2.5 s.
+  - `refits change play, not just numbers`: `array` raises `signal`; `ear` identifies in 70% of the time; `quiet` flat out is noticed from closer than an unmodified boat; `racing` reaches speed 40; `tanks` covers 36 m in 2 s; `tube` refills to 5; `loaders` refills to 3; `rack` holds 5; `hot` torpedoes travel at 140; a `soft` ping leaves contacts lit 3 s.
   - `the loudest boat can still hear`: fit `racing` and `tanks`, speed 40: `signal > 0` for a patrol boat at 100.
   - `clearing a wave offers three different refits and the sea waits`: `new Set(g.offer).size === 3`; 5 s of `step` leaves `clock`, `rest`, contact positions and depth unchanged.
   - `choosing fits one, skipping fits none, and neither is offered twice`: a fitted refit never reappears; after 10 are fitted the offer has 2; after 12 `g.offer` is null and the next wave starts by itself.

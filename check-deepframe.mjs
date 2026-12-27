@@ -1,11 +1,11 @@
 // Tests DeepFrame's rules, then has simulated captains play full games to check the difficulty.
 // Run: node check-deepframe.mjs
-// Or one part, so parts can run side by side: add rules, beginner, decent, expert, always, never, racing or surfaced.
+// Or one part, so parts can run side by side: add rules, beginner, decent, expert, always, never, racing, surfaced, or balance:<refit>.
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const only = process.argv[2];
-assert(!only || ['rules', 'beginner', 'decent', 'expert', 'always', 'never', 'racing', 'surfaced'].includes(only), 'unknown part: ' + only);
+assert(!only || ['rules', 'beginner', 'decent', 'expert', 'always', 'never', 'racing', 'surfaced'].includes(only) || only.startsWith('balance:'), 'unknown part: ' + only);
 const html = readFileSync(new URL('./deepframe.html', import.meta.url), 'utf8');
 const core = html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
 const API = 'DEG TYPES FISH LURE PING MOVE SHALLOW DEEP add sub len flat wrap clamp norm newGame spawn step signal heard sensed surfaced offBearing lockFor waveSpec noise BOAT REFITS fit choose SIGNS beat shape'.split(' ');
@@ -307,7 +307,7 @@ test("an unmodified boat has today's figures", () => {
 test('each refit gives what it says and costs what it says', () => {
   const want = {
     quiet: { noise: .6, ahead: 24 }, racing: { ahead: 40, noise: 1.3 }, array: { hear: 1.25, turn: .35 }, ear: { scan: 1 / .7, cone: 6 * D.DEG }, tube: { tubes: 5, reload: 8.5 }, loaders: { reload: 5.5, tubes: 3 },
-    hot: { fish: 140, reach: .8 }, seekers: { reach: 1.25, fish: 90 }, hull: { hull: 6, ahead: 25.5 }, tanks: { dive: 18, noise: 1.2 }, soft: { answer: 450, light: 2.5 }, rack: { lures: 5, cool: 9 },
+    hot: { fish: 140, reach: .8 }, seekers: { reach: 1.25, fish: 90 }, hull: { hull: 6, ahead: 25.5 }, tanks: { dive: 18, noise: 1.2 }, soft: { answer: 450, light: 3 }, rack: { lures: 5, cool: 9 },
   };
   assert.deepEqual(Object.keys(D.REFITS).sort(), Object.keys(want).sort());
   for (const id in want) {
@@ -329,7 +329,7 @@ test('refits change play, not just numbers', () => {
   g = refitted('rack'); for (let i = 0; i < 4; i++) cleared(g); assert.equal(g.decoys, 5);
   g = refitted('hull'); g.hull = 5; cleared(g); assert.equal(g.hull, 6);
   g = refitted('hot'); meet(g, 'patrol', [0, 0, -400]); D.step(g, DT, idle); D.step(g, DT, { ...idle, fire: true }); assert(Math.abs(D.len(g.fish[0].vel) - 140) < 1e-6);
-  g = refitted('soft'); let c = still(g, 'whale', [0, -60, -400]); D.step(g, DT, { ...idle, ping: true }); assert(Math.abs(c.lit - 2.5) < .05);
+  g = refitted('soft'); let c = still(g, 'whale', [0, -60, -400]); D.step(g, DT, { ...idle, ping: true }); assert(Math.abs(c.lit - 3) < .05);
   g = refitted('rack'); D.step(g, DT, { ...idle, ping: true }); assert.equal(g.pingCool, 9);
   const locks = (g, d) => { const c = meet(g, 'patrol', [0, 0, -d]); return D.lockFor(g, 0) === c; };
   assert(locks(quiet(), 600) && !locks(refitted('hot'), 600)); assert(!locks(quiet(), 700) && locks(refitted('seekers'), 700));
@@ -354,11 +354,13 @@ test('the same seed gives the same offers', () => { assert.deepEqual(cleared(D.n
 
 // ── Simulated captains ─────────────────────────────────────────
 // They react late, turn at a set speed, never aim perfectly, and only know about what they can hear or see.
-function play(seed, skill, pinging = 'smart') {
-  const R = rng(seed), g = D.newGame(R); let t = 0, yaw = 0, target = null, wait = 0, noise = 0, nT = 0, hush = 0, shots = 0;
+// refits: 'random' picks a card after every wave, 'none' skips them all, and a refit's id starts with that one and skips the rest.
+function play(seed, skill, pinging = 'smart', refits = 'random') {
+  const R = rng(seed), pick = rng(seed + 9999), g = D.newGame(R); if (refits in D.REFITS) D.fit(g, refits);
+  let t = 0, yaw = 0, target = null, wait = 0, noise = 0, nT = 0, hush = 0, shots = 0;
   const seen = new Map(), late = c => { if (!seen.has(c)) seen.set(c, t); return t - seen.get(c) > skill.react; };
   while (!g.over && t < 2400 && g.wave <= 20) {
-    if (g.offer) D.choose(g);
+    if (g.offer) D.choose(g, refits === 'random' ? Math.floor(pick() * g.offer.length) : undefined);
     if ((nT -= DT) < 0) { nT = .4; noise = (R() - .5) * skill.noise; }
     const sensed = g.contacts.filter(c => D.sensed(g, c)), arms = c => ['torpedo', 'charge', 'shell'].includes(c.type);
     const prey = sensed.filter(c => !arms(c) && (!c.known || c.T.hostile));
@@ -389,9 +391,9 @@ function play(seed, skill, pinging = 'smart') {
   return { wave: g.wave, t, stuck: !g.over && g.wave <= 20, over: g.over };
 }
 const SKILL = { beginner: { react: 1.5, turn: .8, noise: .16 }, decent: { react: .8, turn: 1.6, noise: .08 }, expert: { react: .35, turn: 3, noise: .03 } };
-function crew(name, pinging) {
-  const runs = Array.from({ length: 30 }, (_, i) => play(100 + i, SKILL[name], pinging)), w = runs.map(r => r.wave).sort((a, b) => a - b);
-  return { mid: w[15], mean: w.reduce((a, b) => a + b) / 30, lo: w[0], hi: w.at(-1), stuck: runs.filter(r => r.stuck).length, strikes: runs.filter(r => /friendlies/.test(r.over)).length, mins: runs.map(r => r.t / 60).sort((a, b) => a - b)[15].toFixed(1) };
+function crew(name, pinging, refits, n = 120) {
+  const runs = Array.from({ length: n }, (_, i) => play(100 + i, SKILL[name], pinging, refits)), w = runs.map(r => r.wave).sort((a, b) => a - b);
+  return { mid: w[n / 2], mean: w.reduce((a, b) => a + b) / n, lo: w[0], hi: w.at(-1), stuck: runs.filter(r => r.stuck).length, strikes: runs.filter(r => /friendlies/.test(r.over)).length, mins: runs.map(r => r.t / 60).sort((a, b) => a - b)[n / 2].toFixed(1) };
 }
 const report = (ok, line) => { console.log((ok ? 'ok   ' : 'FAIL ') + line); if (!ok) process.exitCode = 1; };
 const show = r => `wave ${r.mid} (range ${r.lo} to ${r.hi}, mean ${r.mean.toFixed(1)}), median game ${r.mins} min, ${r.strikes} lost to strikes, ${r.stuck} stuck`;
@@ -406,4 +408,11 @@ for (const [name, lo, hi] of [['beginner', 3, 9], ['decent', 5, 16], ['expert', 
 for (const extreme of ['always', 'never', 'racing', 'surfaced']) {
   if (only && only !== extreme) continue;
   const r = crew('decent', extreme); report(baseline().mid >= r.mid, `${extreme === 'racing' ? 'never stopping' : extreme === 'surfaced' ? 'living on the surface' : 'pinging ' + extreme} is no better than wave ${baseline().mid}: ${show(r)}`);
+}
+// No single refit should be a must, or a mistake. These captains hardly drive, so this says little about speed, noise and steering.
+let plain;
+for (const id of Object.keys(D.REFITS)) {
+  if (only && only !== 'balance:' + id) continue;
+  plain ??= crew('decent', 'smart', 'none', 60); const r = crew('decent', 'smart', id, 60), d = r.mean - plain.mean;
+  report(Math.abs(d) <= 1.5 && !r.stuck, `${D.REFITS[id].name} is worth ${d >= 0 ? '+' : ''}${d.toFixed(2)} waves: ${show(r)}`);
 }

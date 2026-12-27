@@ -127,7 +127,7 @@ const REFITS = {
   seekers: { name: 'Long-range seekers', gain: 'Lock range 25% longer',                  cost: 'Your torpedoes run 18% slower',         apply: b => { b.reach *= 1.25; b.fish *= 9 / 11; } },
   hull:    { name: 'Thick hull',         gain: 'One more hull section',                  cost: 'Top speed 15% lower',                   apply: (b, g) => { b.hull++; g.hull++; b.ahead *= .85; } },
   tanks:   { name: 'Fast tanks',         gain: 'Dive and rise 29% faster',               cost: '20% more noise when moving',            apply: b => { b.dive *= 18 / 14; b.noise *= 1.2; } },
-  soft:    { name: 'Soft ping',          gain: 'Only nearer enemies fire back at a ping', cost: 'Pinged vessels go dark sooner',         apply: b => { b.answer *= 450 / 650; b.light *= 2.5 / 4; } },
+  soft:    { name: 'Soft ping',          gain: 'Only nearer enemies fire back at a ping', cost: 'Pinged vessels go dark sooner',         apply: b => { b.answer *= 450 / 650; b.light *= 3 / 4; } },
   rack:    { name: 'Decoy rack',         gain: 'Two decoys now, and room for two more',  cost: 'Ping takes 50% longer to recharge',     apply: (b, g) => { b.lures += 2; g.decoys += 2; b.cool *= 1.5; } },
 };
 const HUNT = 1.25, SEARCH = .7, GIVE_UP = 8, BREAK_TIME = 5;
@@ -203,7 +203,7 @@ function waveSpec(n, rand) {
   if (!spec) {
     // Past the scripted waves: spend a growing budget at random.
     const cost = { patrol: 1.5, mini: 2, hunter: 3.5, mimic: 3, destroyer: 5 }, units = {};
-    let budget = 22 + (n - 8) * 4;
+    let budget = 28 + (n - 8) * 7;
     while (budget >= 1.5) {
       const options = Object.keys(cost).filter(t => cost[t] <= budget && !(t === 'destroyer' && units[t] >= 3));
       const t = options[Math.floor(rand() * options.length)];
