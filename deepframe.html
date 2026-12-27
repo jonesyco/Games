@@ -26,6 +26,10 @@ const aimAngles = d => ({ yaw: Math.atan2(d[0], -d[2]), pitch: Math.asin(clamp(n
 const SHALLOW = -40, DEEP = -180, DIVE_SPEED = 14, HIDDEN = -110;
 const PING = { range: 1000, light: 4, cool: 6 };
 const LISTEN = { cone: 8 * DEG, time: 2.5, floor: .15 };
+// Homing torpedoes only leave the tube with a lock. Decoys pull enemy torpedoes off you for good.
+const FISH = { max: 4, reload: 9, speed: 110, damage: 1, life: 10, cone: 25 * DEG };
+const LURE = { max: 3, life: 10, range: 500, speed: 25 };
+const BLAST = 30, HULL = 5, MAX_STRIKES = 3, SONAR = 10;
 const GIVE_UP = 8, BREAK_TIME = 5;
 
 // loud: how well it carries. sig: what it sounds like. threat: has to be dealt with before the wave can end.
@@ -47,7 +51,7 @@ const CRUISE = { mini: -80, hunter: -110, mimic: -60, whale: -60 };   // everyth
 function newGame(rand = Math.random) {
   return {
     rand, over: null, wave: 0, clock: 0, rest: 2, resting: true, queue: [], brief: '', score: 0, streak: 0, strikes: 0, waveStrikes: 0,
-    depth: -90, yaw: 0, pitch: 0, hull: 5, tubes: 4, reload: 9, decoys: 2, pingCool: 0,
+    depth: -90, yaw: 0, pitch: 0, hull: HULL, tubes: FISH.max, reload: FISH.reload, decoys: 2, pingCool: 0,
     contacts: [], fish: [], lures: [], events: [], nextId: 1, focus: null, seek: null, stats: { shots: 0, hits: 0, kills: 0 },
   };
 }
@@ -58,6 +62,18 @@ const signal = (g, c) => c.T.loud * (1 - .4 * deepness(g)) / (1 + (len(sub(c.pos
 const heard = (g, c) => signal(g, c) >= LISTEN.floor;
 // How far a contact's bearing is from where you are facing. Straight above or below has no bearing, so it counts as ahead.
 const offBearing = (g, c, yaw) => flat(c.pos) < 1 ? 0 : Math.abs(wrap(Math.atan2(c.pos[0], -c.pos[2]) - yaw));
+const multiplier = g => Math.min(5, 1 + Math.floor(g.streak / 5));
+// Closest approach of the segment a-b to the origin.
+function segDist(a, b) {
+  const d = sub(b, a), l = dot(d, d);
+  return len(add(a, d, l ? clamp(-dot(a, d) / l, 0, 1) : 0));
+}
+// Where to point at speed s to meet something at p moving at v. null if it can't be caught soon.
+function solve(p, v, s) {
+  let t = len(p) / s;
+  for (let i = 0; i < 24; i++) { const at = add(p, v, t), next = len(at) / s; if (Math.abs(next - t) < 1e-3) return at; t = next; if (t > 20) return null; }
+  return null;
+}
 const noticeRange = g => 380 - 200 * deepness(g);
 
 function spawn(g, type, at) {
@@ -71,7 +87,7 @@ function spawn(g, type, at) {
   const dir = norm(sub([Math.cos(b) * off, 0, Math.sin(b) * off], level(pos)));
   const c = {
     id: g.nextId++, type, T, pos, prev: pos, speed, side, hp: T.hp, age: 0, vel: (len(dir) ? dir : [0, 0, -1]).map(v => v * speed),
-    known: ORDNANCE.includes(type), scan: 0, lit: 0, alert: false, lost: 0, timer: 4, gone: false,
+    known: ORDNANCE.includes(type), scan: 0, lit: 0, alert: false, lost: 0, timer: 3, sonar: 4, salvo: 0, away: 0, fooled: null, gone: false,
   };
   g.contacts.push(c);
   return c;
@@ -94,22 +110,99 @@ function alarm(g, c) {
   if (!c.alert) { c.alert = true; g.events.push({ e: 'alert', pos: c.pos }); }
 }
 
+function launch(g, c, type) {
+  const s = spawn(g, type, c.pos), to = sub(self(g), c.pos);
+  if (type === 'charge') {   // thrown so it sinks past you at the depth you were at
+    const t = Math.max(.1, (c.pos[1] - g.depth) / s.speed);
+    s.set = g.depth; s.vel = [to[0] / t, -s.speed, to[2] / t];
+  } else s.vel = norm(to).map(v => v * s.speed);
+  g.events.push({ e: 'launch', what: type, pos: c.pos });
+}
+
+function impact(g, c, hit) {
+  c.gone = true;
+  g.events.push({ e: 'impact', what: c.type, pos: c.pos, hit });
+  if (!hit || g.over) return;
+  g.hull--; g.streak = 0;
+  if (g.hull <= 0) g.over = 'The hull gives way. It was a very nice submarine.';
+}
+
+function damage(g, c, amount) {
+  if (c.gone) return;
+  const friendly = !c.T.hostile;
+  c.hp -= amount; alarm(g, c);
+  g.events.push({ e: 'hit', pos: c.pos, friendly });
+  if (c.hp > 0) return;
+  c.gone = true;
+  g.events.push({ e: 'kill', pos: c.pos, friendly, name: c.T.name, size: c.T.r });
+  if (friendly) {
+    g.streak = 0; g.strikes++; g.waveStrikes++; g.score = Math.max(0, g.score - 500);
+    if (g.strikes >= MAX_STRIKES) g.over = 'Three friendlies lost. The Navy would like its submarine back.';
+  } else { g.streak++; g.stats.kills++; g.score += c.T.pts * multiplier(g); }
+}
+
 function think(g, c, dt) {
   c.age += dt; c.timer -= dt; c.lit = Math.max(0, c.lit - dt);
-  const me = self(g), to = sub(me, c.pos), dist = len(to), wide = flat(c.pos);
-  if (c.T.hostile && !ORDNANCE.includes(c.type)) {
+  const me = self(g), to = sub(me, c.pos), dist = len(to), wide = flat(c.pos), below = c.type in CRUISE;
+  const head = (dir, rate = .8) => steer(c, dir, rate, dt);
+
+  if (c.type === 'charge') { /* just sinks */ }
+  else if (c.type === 'torpedo') {
+    c.fooled ??= g.lures.find(l => len(sub(l.pos, c.pos)) < LURE.range) || null;
+    if (!c.fooled) head(to, 1); else if (c.fooled.life > 0) head(sub(c.fooled.pos, c.pos), 1.6);
+    if (c.age > 20) c.gone = true;
+  } else if (!c.T.hostile) {
+    if (wide > 800 && dot(level(c.pos), c.vel) > 0) c.gone = true;
+  } else {
     if (dist < noticeRange(g)) alarm(g, c);
     else if (c.alert) {
       c.lost = g.depth < HIDDEN && dist > 250 ? c.lost + dt : 0;
       if (c.lost > GIVE_UP) { c.alert = false; c.lost = 0; g.events.push({ e: 'lost', pos: c.pos }); }
     }
-    // Close in: straight at you once alerted, weaving until then.
-    if (wide > 60) {
-      const a = Math.atan2(to[0], -to[2]) + (c.alert ? 0 : .6 * Math.sin(c.age * .35 + c.id));
-      steer(c, [Math.sin(a), 0, -Math.cos(a)], .8, dt);
+    const out = norm(level(c.pos));
+    if (!c.alert) {   // searching: weave in towards you
+      const a = Math.atan2(to[0], -to[2]) + .6 * Math.sin(c.age * .35 + c.id);
+      if (wide > 60) head([Math.sin(a), 0, -Math.cos(a)]);
+    } else if (c.type === 'mini') head(to, 1.1);
+    else if (c.type === 'hunter' || c.type === 'mimic') {
+      const r = c.type === 'hunter' ? 450 : 350, pull = (r - wide) / 80;
+      head(wide > r + 40 ? level(to) : [out[2] * c.side + out[0] * pull, 0, -out[0] * c.side + out[2] * pull]);
+      if (c.timer <= 0 && dist < r + 70) { launch(g, c, 'torpedo'); c.timer = 14; }
+    } else if ((c.away -= dt) > 0) { if (wide > 60) head(add(out, [out[2] * c.side, 0, -out[0] * c.side], .6)); }
+    else {   // boats run in overhead, drop charges, and swing round again
+      if (wide > 60) head(level(to));
+      else if (c.timer <= 0) {
+        launch(g, c, 'charge'); c.salvo++;
+        if (c.type === 'destroyer' && c.salvo < 3) c.timer = 1.3; else { c.salvo = 0; c.timer = 0; c.away = 7; }
+      }
     }
-  } else if (!c.T.hostile && wide > 800 && dot(level(c.pos), c.vel) > 0) c.gone = true;
+    if (c.type === 'destroyer' && (c.sonar -= dt) <= 0) {
+      c.sonar = SONAR; const found = g.depth > HIDDEN && dist < PING.range;
+      g.events.push({ e: 'sonar', pos: c.pos, found });
+      if (found) g.contacts.forEach(k => alarm(g, k));
+    }
+    if (below && c.type !== 'mini' && c.alert) c.pos = add(c.pos, [0, clamp(g.depth - c.pos[1], -6 * dt, 6 * dt), 0]);
+  }
+
   c.prev = c.pos; c.pos = add(c.pos, c.vel, dt);
+  if (c.pos[1] > 0) c.pos = level(c.pos);
+  if (c.gone) return;
+  const near = len(sub(self(g), c.pos));
+  if (c.type === 'charge') { if (c.pos[1] <= c.set) impact(g, c, near < BLAST); }
+  else if (c.fooled) { if (c.fooled.life > 0 && len(sub(c.fooled.pos, c.pos)) < 12) impact(g, c, false); }
+  else if (near < 18 && (c.type === 'torpedo' || c.type === 'mini')) impact(g, c, true);
+}
+
+// What a torpedo would chase: the identified enemy nearest to a bearing, if you can hear or see it.
+function lockFor(g, yaw) {
+  let pick = null, best = FISH.cone;
+  const reach = 750 - 300 * deepness(g);
+  for (const c of g.contacts) {
+    if (c.gone || !c.known || !c.T.hostile || ORDNANCE.includes(c.type) || !(c.lit > 0 || heard(g, c))) continue;
+    const a = offBearing(g, c, yaw);
+    if (a < best && len(sub(c.pos, self(g))) < reach) { best = a; pick = c; }
+  }
+  return pick;
 }
 
 // input: { yaw, pitch, dive: 1 deeper / -1 shallower, ping, fire, decoy }
@@ -139,7 +232,37 @@ function step(g, dt, input) {
     f.scan += dt / LISTEN.time * (f.lit > 0 ? 3 * Math.max(.3, signal(g, f)) : signal(g, f));
     if (f.scan >= 1) { f.known = true; g.events.push({ e: 'id', friendly: !f.T.hostile, name: f.T.name, pos: f.pos }); }
   }
+
+  // Torpedoes and decoys
+  g.seek = lockFor(g, g.yaw);
+  if (g.tubes < FISH.max && (g.reload -= dt) <= 0) { g.tubes++; g.reload = FISH.reload; g.events.push({ e: 'loaded' }); }
+  if (input.fire) {
+    if (!g.tubes) g.events.push({ e: 'empty' });
+    else if (!g.seek) g.events.push({ e: 'nolock' });
+    else {
+      const dir = aimDir(g.yaw, 0);
+      g.tubes--; g.stats.shots++; g.events.push({ e: 'fish' });
+      g.fish.push({ pos: add(self(g), dir, 24), vel: dir.map(v => v * FISH.speed), speed: FISH.speed, target: g.seek, life: FISH.life });
+    }
+  }
+  if (input.decoy) {
+    if (!g.decoys) g.events.push({ e: 'nodecoy' });
+    else { const dir = aimDir(g.yaw + Math.PI / 2, 0); g.decoys--; g.lures.push({ pos: add(self(g), dir, 30), vel: dir.map(v => v * LURE.speed), life: LURE.life }); g.events.push({ e: 'decoy' }); }
+  }
+  for (const l of g.lures) { l.pos = add(l.pos, l.vel, dt); l.life -= dt; }
+  for (const m of g.fish) {
+    m.life -= dt;
+    if (m.target.gone) { m.life = 0; continue; }
+    const rel = sub(m.target.pos, m.pos); steer(m, solve(rel, m.target.vel, m.speed) || rel, 2.4, dt);
+    const from = m.pos; m.pos = add(m.pos, m.vel, dt);
+    // Hits whatever is in the way, friend or not. Compared in the other vessel's own frame, so nothing is skipped over.
+    const struck = g.contacts.find(c => !c.gone && !ORDNANCE.includes(c.type) && segDist(sub(from, c.prev), sub(m.pos, c.pos)) < c.T.r);
+    if (struck) { m.life = 0; if (struck.T.hostile) g.stats.hits++; damage(g, struck, FISH.damage); }
+  }
+  g.fish = g.fish.filter(m => m.life > 0); g.lures = g.lures.filter(l => l.life > 0);
   g.contacts = g.contacts.filter(c => !c.gone);
+  if (g.focus?.gone) g.focus = null;
+  if (g.seek?.gone) g.seek = null;
 }
 </script>
 </body>

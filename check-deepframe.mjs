@@ -66,3 +66,69 @@ test('a contact directly overhead is safe', () => {
     run(g, 5, { ping: true }, () => { for (const n of [...c.pos, ...c.vel, c.scan, D.signal(g, c), D.offBearing(g, c, 0), g.depth]) assert(Number.isFinite(n), type); });
   }
 });
+
+// ── Weapons and attacks ────────────────────────────────────────
+const VESSELS = Object.keys(D.TYPES).filter(t => !['torpedo', 'charge'].includes(t)), ENEMIES = VESSELS.filter(t => D.TYPES[t].hostile);
+const meet = (g, type, at, known = true) => { const c = D.spawn(g, type, at); c.known = known; return c; };
+test('a locked torpedo sinks a patrol boat', () => {
+  const g = quiet(); meet(g, 'patrol', [0, 0, -500]);
+  D.step(g, DT, idle); D.step(g, DT, { ...idle, fire: true });
+  assert.equal(g.tubes, D.FISH.max - 1); run(g, 10); assert.equal(g.stats.kills, 1); assert(g.score > 0);
+});
+test('no lock on friendlies or unidentified contacts', () => {
+  for (const [type, known] of [['whale', true], ['trawler', true], ['hospital', true], ['patrol', false]]) {
+    const g = quiet(); meet(g, type, [0, 0, -300], known); D.step(g, DT, idle); assert.equal(g.seek, null, type);
+  }
+});
+test('locks reach further from the shallows', () => {
+  const lock = depth => { const g = quiet(depth); meet(g, 'destroyer', [0, 0, -600]); D.step(g, DT, idle); return !!g.seek; };
+  assert(lock(D.SHALLOW) && !lock(D.DEEP));
+});
+test('firing without a lock keeps the torpedo', () => {
+  const g = quiet(); D.step(g, DT, { ...idle, fire: true });
+  assert.equal(g.tubes, D.FISH.max); assert.equal(g.fish.length, 0); assert(names(g).includes('nolock'));
+});
+test('empty tubes and no decoys say so', () => {
+  const g = quiet(); g.tubes = g.decoys = 0; meet(g, 'patrol', [0, 0, -400]); D.step(g, DT, idle); names(g);
+  D.step(g, DT, { ...idle, fire: true, decoy: true }); const e = names(g);
+  assert(e.includes('empty') && e.includes('nodecoy')); assert.equal(g.tubes, 0); assert.equal(g.decoys, 0);
+});
+test('tubes reload to four and stop', () => {
+  const g = quiet(); g.tubes = 0; run(g, D.FISH.reload * 6); assert.equal(g.tubes, 4);
+});
+test('a decoy draws a torpedo away', () => {
+  const hull = decoy => { const g = quiet(); D.spawn(g, 'torpedo', [0, -90, -450]); D.step(g, DT, { ...idle, decoy }); run(g, 20); return g.hull; };
+  assert.equal(hull(false), 4); assert.equal(hull(true), 5);
+});
+// Lets a patrol boat drop one charge, then reacts half a second later, or not at all.
+const bombed = (depth, dive) => {
+  const g = quiet(depth); D.spawn(g, 'patrol', [0, 0, -300]).alert = true; let since = null;
+  for (let t = 0; t < 40; t += DT) {
+    D.step(g, DT, { ...idle, dive: since > .5 ? dive : 0 });
+    const e = names(g); if (e.includes('launch')) since ??= 0; if (since !== null) since += DT;
+    if (e.includes('impact')) return g.hull;
+  }
+  assert.fail('no charge went off');
+};
+test('changing depth dodges a depth charge', () => { assert.equal(bombed(-90, 0), 4); assert.equal(bombed(-90, 1), 5); });
+test('a charge can be dodged even from the shallowest depth', () => { assert.equal(bombed(D.SHALLOW, 0), 4); assert.equal(bombed(D.SHALLOW, 1), 5); });
+test('every hostile type can damage the hull', () => {
+  for (const type of ENEMIES) { const g = quiet(); D.spawn(g, type).alert = true; run(g, 90, {}, () => g.hull === 5); assert(g.hull < 5, type); }
+});
+test('a destroyer finds you by sonar unless you are deep', () => {
+  for (const [depth, found] of [[-90, true], [-150, false]]) {
+    const g = quiet(depth), c = D.spawn(g, 'mini', [0, -80, 890]); D.spawn(g, 'destroyer', [0, 0, -890]);
+    run(g, 6, {}, () => !c.alert); assert.equal(c.alert, found, String(depth));
+  }
+});
+test('a friendly in the way is a strike, and three end the game', () => {
+  const g = quiet();
+  for (let k = 1; k <= 3; k++) {
+    g.contacts = []; const w = meet(g, 'whale', [0, -80, -120]); w.vel = [0, 0, .001]; meet(g, 'patrol', [0, 0, -600]);
+    D.step(g, DT, idle); D.step(g, DT, { ...idle, fire: true }); run(g, 3); assert.equal(g.strikes, k);
+  }
+  assert(g.over);
+});
+test('losing the whole hull ends the game', () => {
+  const g = quiet(); g.hull = 1; D.spawn(g, 'torpedo', [0, -90, -200]); run(g, 10); assert(g.over); assert.equal(g.hull, 0);
+});
