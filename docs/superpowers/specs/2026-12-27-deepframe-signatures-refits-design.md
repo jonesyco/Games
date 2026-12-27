@@ -1,6 +1,6 @@
 # DeepFrame: vessel signatures and refits
 
-**Status:** waiting for Jon's approval. Nothing here is built yet.
+**Status:** approved by Jon. Not built yet.
 
 **Why:** DeepFrame is about listening, but its 8 vessels share 3 sounds, so a player can't get better at
 listening. Every game also plays with the same boat, so there is little reason to go again.
