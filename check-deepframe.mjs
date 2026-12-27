@@ -259,6 +259,29 @@ test('incoming torpedoes and charges do not steal your listening focus', () => {
   D.step(g, DT, idle); assert(D.offBearing(g, t, 0) < D.offBearing(g, c, 0)); assert.equal(g.focus, c);
 });
 
+// ── Flooding a tube ────────────────────────────────────────────
+// Steps for a while and notes when each event happened.
+const diary = (g, secs, input = {}) => { const log = []; for (let t = 0; t < secs && !g.over; t += DT) { g.hull = 5; D.step(g, DT, { ...idle, ...input }); for (const e of g.events.splice(0)) log.push({ t, ...e }); } return log; };
+test('every torpedo is preceded by a flood', () => {
+  for (const type of ['hunter', 'mimic']) {
+    const g = quiet(); D.spawn(g, type, [0, -90, -380]); const log = diary(g, 120), shots = log.filter(e => e.e === 'launch'); assert(shots.length > 2, type);
+    for (const s of shots) { const f = log.findLast(e => e.e === 'flood' && e.t < s.t); assert(f && Math.abs(s.t - f.t - 1.5) < .05, `${type} at ${s.t}`); assert(f.pos); }
+  }
+});
+test('a ping is answered in about two seconds', () => {
+  const g = quiet(); D.spawn(g, 'hunter', [0, -90, -600]); run(g, .1); names(g); D.step(g, DT, { ...idle, ping: true });
+  const shot = diary(g, 5).find(e => e.e === 'launch'); assert(shot && shot.t > 1.8 && shot.t < 2.2, String(shot?.t));
+});
+test('a hunter sunk or shaken off while flooding does not fire', () => {
+  for (const spoil of [(g, c) => { g.contacts = []; }, (g, c) => { c.alert = false; c.pos = [0, -90, -900]; }, (g, c) => { c.pos = [0, -90, -1300]; }]) {
+    const g = quiet(), c = D.spawn(g, 'hunter', [0, -90, -380]); run(g, 30, {}, () => !(c.flood > .5)); assert(c.flood > .5); names(g);
+    spoil(g, c); assert(!diary(g, 3).some(e => e.e === 'launch')); assert.equal(g.contacts.includes(c) ? c.flood : 0, 0);
+  }
+});
+test('an unidentified mimic does not give itself away', () => {
+  for (const known of [false, true]) { const g = quiet(), c = D.spawn(g, 'mimic', [0, -90, -300]); c.known = known; D.step(g, DT, { ...idle, yaw: 3 }); assert(c.alert); assert.equal(names(g).includes('alert'), known); }
+});
+
 // ── Refits ─────────────────────────────────────────────────────
 const refitted = (...ids) => { const g = quiet(); for (const id of ids) D.fit(g, id); return g; };
 const cleared = (g = D.newGame(rng(1))) => { g.offer = null; g.resting = false; g.queue = []; g.contacts = []; D.step(g, DT, idle); return g; };

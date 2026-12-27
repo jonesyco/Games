@@ -131,6 +131,7 @@ const REFITS = {
   rack:    { name: 'Decoy rack',         gain: 'Two decoys now, and room for two more',  cost: 'Ping takes 50% longer to recharge',     apply: (b, g) => { b.lures += 2; g.decoys += 2; b.cool *= 1.5; } },
 };
 const HUNT = 1.25, SEARCH = .7, GIVE_UP = 8, BREAK_TIME = 5;
+const FLOOD = 1.5;   // hunters and mimics can be heard flooding a tube this long before each torpedo
 
 // loud: how well it carries. sig: what it sounds like. threat: has to be dealt with before the wave can end.
 const TYPES = {
@@ -239,7 +240,7 @@ function spawn(g, type, at) {
   const dir = norm(sub([Math.cos(b) * off, 0, Math.sin(b) * off], level(pos)));
   const c = {
     id: g.nextId++, type, T, pos, prev: pos, speed, side, hp: T.hp, age: 0, vel: (len(dir) ? dir : [0, 0, -1]).map(v => v * speed),
-    known: ORDNANCE.includes(type), scan: 0, lit: 0, alert: false, lost: 0, timer: 3, traced: false, sonar: 4, salvo: 0, away: 0, g: 0, fooled: null, gone: false,
+    known: ORDNANCE.includes(type), scan: 0, lit: 0, alert: false, lost: 0, timer: 3, traced: false, flood: 0, sonar: 4, salvo: 0, away: 0, g: 0, fooled: null, gone: false,
   };
   g.contacts.push(c);
   return c;
@@ -259,7 +260,9 @@ function steer(c, want, rate, dt) {
 function alarm(g, c) {
   if (!c.T.hostile || ORDNANCE.includes(c.type)) return;
   c.lost = 0;
-  if (!c.alert) { c.alert = true; g.events.push({ e: 'alert', pos: c.pos }); }
+  if (c.alert) return;
+  c.alert = true;
+  if (c.type !== 'mimic' || c.known) g.events.push({ e: 'alert', pos: c.pos });   // no whale does that, so it would give the mimic away
 }
 
 function launch(g, c, type) {
@@ -300,7 +303,7 @@ function damage(g, c, amount) {
 // Left far behind: it picks up the search again from somewhere new, so a wave can always end.
 function relocate(g, c) {
   const b = g.rand() * TAU; c.pos = [Math.sin(b) * 900, c.pos[1], -Math.cos(b) * 900];
-  c.vel = norm(level(c.pos)).map(v => -v * c.speed); c.alert = c.traced = false; c.lost = 0;
+  c.vel = norm(level(c.pos)).map(v => -v * c.speed); c.alert = c.traced = false; c.lost = c.flood = 0;
 }
 
 function think(g, c, dt) {
@@ -327,6 +330,7 @@ function think(g, c, dt) {
     }
     if (wide > 1200) relocate(g, c);
     const out = norm(level(c.pos));
+    if (!c.alert) c.flood = 0;
     if (!c.alert) {   // searching: weave in towards you
       const a = Math.atan2(to[0], -to[2]) + .6 * Math.sin(c.age * .35 + c.id);
       if (wide > 60) head([Math.sin(a), 0, -Math.cos(a)]);
@@ -335,7 +339,8 @@ function think(g, c, dt) {
       const r = c.type === 'hunter' ? 400 : 350, pull = (r - wide) / 80;
       head(wide > r + 40 ? level(to) : [out[2] * c.side + out[0] * pull, 0, -out[0] * c.side + out[2] * pull]);
       // A ping tells them exactly where to shoot, from much further out.
-      if (c.timer <= 0 && dist < (c.traced ? Math.max(g.boat.answer, r + 70) : r + 70)) { launch(g, c, 'torpedo'); c.timer = 18; c.traced = false; }
+      if (c.flood > 0) { if ((c.flood -= dt) <= 0) { c.flood = 0; launch(g, c, 'torpedo'); } }
+      else if (c.timer <= 0 && dist < (c.traced ? Math.max(g.boat.answer, r + 70) : r + 70)) { c.flood = FLOOD; c.timer = 18; c.traced = false; g.events.push({ e: 'flood', pos: c.pos }); }
     } else if (surfaced(g)) {   // nothing to drop charges on: stand off and shoot
       const pull = (SURFACE.stand - wide) / 80;
       head(wide > SURFACE.stand + 40 ? level(to) : [out[2] * c.side + out[0] * pull, 0, -out[0] * c.side + out[2] * pull]);
@@ -421,7 +426,7 @@ function step(g, dt, input) {
   g.pingCool = Math.max(0, g.pingCool - dt);
   if (input.ping && !g.pingCool) {
     g.pingCool = g.boat.cool; g.events.push({ e: 'ping' });
-    for (const c of g.contacts) if (len(sub(c.pos, here(g))) < PING.range) { c.lit = g.boat.light + dt; alarm(g, c); c.timer = Math.min(c.timer, 2); c.traced = true; }
+    for (const c of g.contacts) if (len(sub(c.pos, here(g))) < PING.range) { c.lit = g.boat.light + dt; alarm(g, c); c.timer = Math.min(c.timer, ['hunter', 'mimic'].includes(c.type) ? 2 - FLOOD : 2); c.traced = true; }
   }
 
   for (const c of [...g.contacts]) think(g, c, dt);
