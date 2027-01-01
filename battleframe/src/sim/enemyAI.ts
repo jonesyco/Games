@@ -208,7 +208,7 @@ export class Brain {
 function dance(b: Brain, w: World, u: Unit, dt: number): { x: number; z: number } {
   const d = u.def!, t = b.target!, to = norm({ ...sub(t.pos, u.pos), y: 0 }), gap = flat(t.pos, u.pos), side = { x: -to.z, z: to.x };
   const need = t.radius + d.near, inOut = gap > d.far ? 1 : gap < need ? -1 : 0;
-  const s = b.weave(w, dt, d.style === 'circle' ? 3.4 : d.style === 'strafe' ? 2.3 : 4.5), sway = { circle: 1, strafe: .8, advance: .25, kite: .55, support: .6, boss: 0 }[d.style];
+  const s = b.weave(w, dt, d.style === 'circle' ? 5 : d.style === 'strafe' ? 4.5 : 6), sway = { circle: 1, strafe: .8, advance: .25, kite: .55, support: .6, boss: 0 }[d.style];
   const press = d.style === 'advance' ? (gap > need ? .8 : 0) : inOut * .9;
   return { x: to.x * press + side.x * s * sway, z: to.z * press + side.z * s * sway };
 }

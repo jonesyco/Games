@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { flat } from '../src/core/math.ts';
 import { ENEMIES, type EnemyId } from '../src/config/enemies.ts';
+import { TANKS } from '../src/config/tanks.ts';
 import { World } from '../src/sim/world.ts';
 import { damage } from '../src/sim/damage.ts';
 import { instantLoadout } from '../src/sim/campaign.ts';
@@ -14,6 +15,10 @@ for (const id of ['scout', 'assault', 'heavy', 'missile'] as EnemyId[]) test(`a 
   const w = tough(quiet()), u = w.spawnEnemy(id, at(-170), true); let moved = 0, last = { ...u.pos }, gap = 0, n = 0;
   run(w, 25, { strafe: 0 }, g => { moved += flat(u.pos, last); last = { ...u.pos }; if (g.time > 15) { gap += flat(u.pos, g.player.pos); n++; } });
   const d = ENEMIES[id]; assert(moved > 60, `only moved ${moved}`); assert(w.stats.taken > 10, 'never hit'); gap /= n; assert(gap > d.near * .6 && gap < d.far * 1.4, `fought at ${gap}`);
+});
+test('heavier classes are slower, and no enemy is twitchier than a light tank', () => {
+  const order = (['scout', 'assault', 'missile', 'heavy'] as EnemyId[]).map(id => ENEMIES[id]);
+  for (const k of ['speed', 'accel', 'turn'] as const) { order.forEach((d, i) => assert(!i || d[k] < order[i - 1][k], `${d.id} ${k}`)); assert(order[0][k] <= (k === 'turn' ? TANKS.fighter.turn : TANKS.fighter.stats[k]), k); }
 });
 test('enemies drive round obstacles', () => {
   const w = new World({ type: 'survive', biome: 'industrial', difficulty: 5, seed: 11 }, instantLoadout()); tough(w); w.director.endless = 0; w.mission.clock = 1e9;
