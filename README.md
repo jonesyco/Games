@@ -1,6 +1,6 @@
 # Frame Games
 
-Six wireframe 3D games that run in the browser. Each game is a single HTML file with nothing to install.
+Six wireframe 3D games that run in the browser, plus Doom Driver, a drive through a ruined Portland. Each Frame game is a single HTML file, and none of them need installing.
 
 **[Play them in your browser](https://jonesyco.github.io/Games/)**
 
@@ -12,10 +12,11 @@ Six wireframe 3D games that run in the browser. Each game is a single HTML file 
 | [SeaFrame](#seaframe) | Be the gunner on the last battleship afloat |
 | [DeepFrame](#deepframe) | Command a submarine and hunt by sound |
 | [BattleFrame](#battleframe) | Fight a hover tank campaign from inside the cockpit |
+| [Doom Driver](#doom-driver) | Haul supplies through zombie-ridden Portland, on its real streets |
 
 ## How to play
 
-[Play online](https://jonesyco.github.io/Games/), or download the repository and open any of the `.html` files in a modern desktop browser. You need an internet connection either way, because the games load [three.js](https://threejs.org/) from a CDN. The exception is BattleFrame, which has it built in, so a downloaded copy works offline.
+[Play online](https://jonesyco.github.io/Games/), or download the repository and open any of the `.html` files in a modern desktop browser. You need an internet connection either way, because the games load [three.js](https://threejs.org/) from a CDN. The exception is BattleFrame, which has it built in, so a downloaded copy works offline. Doom Driver is a folder, not a single file, and only runs from a web server, so play that one online.
 
 SkyFrame, StarFrame, SeaFrame and DeepFrame also have on-screen buttons for touch screens.
 
@@ -118,6 +119,34 @@ There are seven kinds of mission, two bosses and six landscapes, each with its o
 Most keys can be changed in the game. It needs a keyboard, so there are no touch controls.
 
 **[Play](https://jonesyco.github.io/Games/battleframe.html)** · **File:** [`battleframe.html`](battleframe.html) · **Source:** [`battleframe/`](battleframe/README.md)
+
+## Doom Driver
+
+![Doom Driver: a truck with its headlights on, driving down a dark, rainy downtown street past a wreck](screenshots/doom-driver.png)
+
+Drive, scavenge and deliver supplies across about 92 square kilometres of Portland, Oregon after the outbreak. Streets, buildings, hills and bridges come from real map and survey data. Pick a neighborhood to start in, get out on foot to search buildings, and watch the weather.
+
+| Control | Action |
+| --- | --- |
+| W A S D | Drive, or walk when on foot |
+| Space | Handbrake |
+| F or left click | Fire |
+| E | Load, deliver or search |
+| G | Get in or out |
+| Shift | Sprint on foot |
+| H | Use medicine |
+| Right drag, Q / Z | Turn the camera |
+| Scroll | Zoom |
+| C | Camera mode |
+| M | Map |
+| R | Recover the vehicle |
+| Esc | Settings |
+
+It needs a keyboard and mouse. If it runs slowly, lower the graphics quality in Settings.
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. Elevation from the U.S. Geological Survey. Full credits are in [`doom-driver/credits.txt`](doom-driver/credits.txt).
+
+**[Play](https://jonesyco.github.io/Games/doom-driver/)** · **Folder:** [`doom-driver/`](doom-driver)
 
 ## Gunner controls
 

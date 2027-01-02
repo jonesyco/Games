@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Frame Games</title>
-<meta name="description" content="Six wireframe 3D games that run in your browser.">
+<meta name="description" content="Six wireframe 3D games and a drive through a ruined Portland, all in your browser.">
 <meta property="og:title" content="Frame Games">
-<meta property="og:description" content="Six wireframe 3D games that run in your browser.">
+<meta property="og:description" content="Six wireframe 3D games and a drive through a ruined Portland, all in your browser.">
 <meta property="og:image" content="https://jonesyco.github.io/Games/screenshots/battleframe.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%2305070d'/><path d='M16 4 27 10v12L16 28 5 22V10zM5 10l11 6 11-6M16 16v12' fill='none' stroke='%2325f4ff' stroke-width='2'/></svg>">
 <style>
@@ -25,12 +25,18 @@ h2 { margin: 0 0 4px; color: #25f4ff; font-size: 21px; }
 .games small { display: block; margin-top: 8px; color: #8fa9b5; font-size: 14px; }
 footer { margin-top: 36px; }
 footer a { color: #25f4ff; }
+footer p { margin: 0 0 8px; }
+footer section { margin-top: 28px; color: #8fa9b5; font-size: 14px; }
+footer h2 { font-size: 16px; }
+footer ul { margin: 0; padding-left: 20px; }
+footer li { margin: 4px 0; }
 </style>
 </head>
 <body>
 <main>
-<header><h1>FRAME GAMES</h1><p>Six wireframe 3D games. Pick one and it starts in your browser.</p></header>
+<header><h1>FRAME GAMES</h1><p>Six wireframe 3D games and a drive through a ruined Portland. Pick one and it starts in your browser.</p></header>
 <div class="games">
+<a href="doom-driver/"><img src="doom-driver/title.webp" alt=""><div><h2>Doom Driver</h2><p>Haul supplies through zombie-ridden Portland, on its real streets and bridges.</p><small>Needs a keyboard and mouse, and a computer with a decent graphics card</small></div></a>
 <a href="battleframe.html"><img src="screenshots/battleframe.png" alt=""><div><h2>BattleFrame</h2><p>Fight a hover tank campaign from inside the cockpit.</p><small>Needs a keyboard</small></div></a>
 <a href="deepframe.html"><img src="screenshots/deepframe.png" alt=""><div><h2>DeepFrame</h2><p>Command a submarine and hunt by sound.</p><small>Keyboard or touch</small></div></a>
 <a href="seaframe.html"><img src="screenshots/seaframe.png" alt=""><div><h2>SeaFrame</h2><p>Be the gunner on the last battleship afloat.</p><small>Keyboard or touch</small></div></a>
@@ -38,7 +44,17 @@ footer a { color: #25f4ff; }
 <a href="skyframe.html"><img src="screenshots/skyframe.png" alt=""><div><h2>SkyFrame</h2><p>Defend a city from the air raid overhead.</p><small>Keyboard or touch</small></div></a>
 <a href="phaseframe.html"><img src="screenshots/phaseframe.png" alt=""><div><h2>PhaseFrame</h2><p>A puzzle about finding the right point of view.</p><small>Best with a mouse</small></div></a>
 </div>
-<footer><a href="https://github.com/jonesyco/Games">Controls and source on GitHub</a></footer>
+<footer>
+<p>Another <a href="https://jonesyco.github.io/">jonesyco</a> project</p>
+<p><a href="https://github.com/jonesyco/Games">Controls and source on GitHub</a></p>
+<section aria-labelledby="licenses"><h2 id="licenses">Licenses</h2>
+<ul>
+<li>Doom Driver map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License 1.0</a>. The map files made from it are offered under the same license.</li>
+<li>Doom Driver elevation and lidar: U.S. Geological Survey, public domain.</li>
+<li>All games use <a href="https://threejs.org/">three.js</a>, MIT License. Doom Driver also uses <a href="https://rapier.rs/">Rapier</a>, Apache License 2.0.</li>
+<li><a href="doom-driver/credits.txt">Doom Driver credits and full license texts</a></li>
+</ul></section>
+</footer>
 </main>
 </body>
 </html>
