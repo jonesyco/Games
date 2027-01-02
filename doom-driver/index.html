@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Doom Driver</title>
 <link rel="icon" href="data:,">
-  <script type="module" crossorigin src="./assets/index-BsooUXms.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-BCVFk9lG.css">
+  <script type="module" crossorigin src="./assets/index-BTODcVxt.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BFoWRgav.css">
 </head>
 <body>
 <canvas id="view"></canvas>
@@ -23,12 +23,14 @@
 </div>
 <div id="panel" hidden>
   <h2>Paused</h2>
+  <div class="row"><button id="resume">Resume</button><button id="quit">Save and quit</button></div>
   <label>Graphics<select id="set-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
   <label>Weather<select id="set-weather"></select></label>
   <label>Time of day<input id="set-hour" type="range" min="0" max="23.9" step="0.1" value="18"></label>
   <label>Distance blur<input id="set-blur" type="range" min="0" max="1" step="0.05"></label>
   <label>Camera motion effects<input id="set-motion" type="checkbox"></label>
   <label>Difficulty<select id="set-difficulty"><option value="calm">Calm</option><option value="standard">Standard</option><option value="grim">Grim</option></select></label>
+  <label>Auto-target (roof gun aims at the nearest zombie)<input id="set-autotarget" type="checkbox"></label>
   <label>Peaceful (no zombies)<input id="set-peaceful" type="checkbox"></label>
   <label>Performance readout<input id="set-stats" type="checkbox"></label>
   <h3>Sound</h3>
@@ -37,14 +39,13 @@
   <label>Engine<input id="vol-engine" type="range" min="0" max="1" step="0.01"></label>
   <label>Weather<input id="vol-weather" type="range" min="0" max="1" step="0.01"></label>
   <label>Effects<input id="vol-sfx" type="range" min="0" max="1" step="0.01"></label>
-  <button id="resume">Resume</button>
 </div>
 <div id="title">
   <img id="art" src="./title.webp" alt="" width="1536" height="1024" fetchpriority="high">
   <h1>Doom Driver</h1>
   <p id="loading">Loading Portland</p>
   <div id="menu" hidden><button id="continue" hidden>Continue</button><button id="start">New drive</button><label>Start in <select id="menu-place"></select></label><label>Difficulty <select id="menu-difficulty"><option value="calm">Calm</option><option value="standard">Standard</option><option value="grim">Grim</option></select></label><button id="show-keys" class="plain" aria-expanded="false" aria-controls="keys">Controls</button><a class="plain" href="credits.txt" target="_blank">Credits</a></div>
-  <div id="keys" hidden><dl><dt>W A S D</dt><dd>Drive</dd><dt>Space</dt><dd>Handbrake</dd><dt>F / left click</dt><dd>Roof gun</dd><dt>E</dt><dd>Load, deliver or search</dd><dt>G</dt><dd>Get in or out</dd><dt>Shift</dt><dd>Sprint on foot</dd><dt>H</dt><dd>Use medicine</dd><dt>Right drag, Q Z</dt><dd>Orbit</dd><dt>Wheel</dt><dd>Zoom</dd><dt>C</dt><dd>Camera mode</dd><dt>M</dt><dd>Map</dd><dt>R</dt><dd>Recover vehicle</dd><dt>Esc</dt><dd>Settings</dd></dl></div>
+  <div id="keys" hidden><dl><dt>W A S D</dt><dd>Drive</dd><dt>Space</dt><dd>Handbrake</dd><dt>F / left click</dt><dd>Roof gun</dd><dt>E</dt><dd>Load, deliver or search</dd><dt>G</dt><dd>Get in or out</dd><dt>Shift</dt><dd>Sprint on foot</dd><dt>H</dt><dd>Use medicine</dd><dt>Right drag, Q Z</dt><dd>Orbit</dd><dt>Wheel</dt><dd>Zoom</dd><dt>C</dt><dd>Camera mode</dd><dt>M</dt><dd>Map</dd><dt>R</dt><dd>Recover vehicle</dd><dt>Esc</dt><dd>Settings, save and quit</dd></dl></div>
 </div>
 </body>
 </html>
